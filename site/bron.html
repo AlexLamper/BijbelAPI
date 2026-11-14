@@ -78,6 +78,7 @@
                 })
                 .then(function (data) {
                     if (!Array.isArray(data)) throw new Error('bad payload');
+                    data = data.filter(function (v) { return !v.lang || v.lang === 'nl'; });
                     if (data.length === 0) {
                         el.innerHTML =
                             ' Op deze server staat vooralsnog geen vertaling in de dataset — zie eventueel <a href="/docs" class="font-medium text-blue-700 hover:underline">/docs</a>.';
@@ -112,6 +113,7 @@
                 })
                 .then(function (data) {
                     if (!Array.isArray(data)) throw new Error('bad payload');
+                    data = data.filter(function (v) { return !v.lang || v.lang === 'nl'; });
                     if (data.length === 0) {
                         el.innerHTML = ' Er zijn momenteel geen commentaren beschikbaar.';
                         return;

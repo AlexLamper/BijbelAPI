@@ -634,6 +634,8 @@ async function loadAvailableVersions() {
             debugLog(`invalid response ok=${res.ok} isArray=${Array.isArray(data)}`);
             throw new Error('Kon vertalingen niet laden.');
         }
+        // English translations stay out of the public list (available via the API only).
+        for (let i = data.length - 1; i >= 0; i--) if (data[i].lang && data[i].lang !== 'nl') data.splice(i, 1);
         debugLog(`versions count=${data.length}`);
 
         loadingEl.classList.add('hidden');

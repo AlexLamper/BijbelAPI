@@ -133,6 +133,8 @@
                 try {
                     var data = JSON.parse(xhr.responseText);
                     if (!Array.isArray(data)) throw new Error('Invalid payload');
+                    // The English translations (web, kjv) are available through the API but not listed on this page.
+                    data = data.filter(function (v) { return !v.lang || v.lang === 'nl'; });
                     renderVersions(data);
                 } catch (e) {
                     showVersionsError('Kon beschikbare vertalingen momenteel niet laden.');

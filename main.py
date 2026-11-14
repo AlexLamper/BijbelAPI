@@ -239,8 +239,8 @@ async def log_requests(request: Request, call_next):
 
 # --- Multi-version support for Bible texts ---
 DEFAULT_TRANSLATION = "sv"
-SUPPORTED_TRANSLATIONS = {"sv", "hs1917", "canisius"}
-LEGACY_TRANSLATIONS = {"asv", "kjv"}
+SUPPORTED_TRANSLATIONS = {"sv", "hs1917", "canisius", "web", "kjv"}
+LEGACY_TRANSLATIONS = {"asv"}
 ENGLISH_COMMENTARY_KEYS = {"matthew-henry"}
 TRANSLATION_ALIASES = {
     "statenvertaling": "sv",
@@ -250,6 +250,9 @@ TRANSLATION_ALIASES = {
     "heilige-schrift-1917": "hs1917",
     "heilige_schrift_1917": "hs1917",
     "canisiusbijbel": "canisius",
+    "world-english-bible": "web",
+    "king-james": "kjv",
+    "king-james-version": "kjv",
 }
 COMMENTARY_SOURCE_ALIASES = {
     "matthew-henry": "matthew_henry_nl",
