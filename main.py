@@ -239,7 +239,7 @@ async def log_requests(request: Request, call_next):
 
 # --- Multi-version support for Bible texts ---
 DEFAULT_TRANSLATION = "sv"
-SUPPORTED_TRANSLATIONS = {"sv", "hs1917", "canisius", "web", "kjv", "luth1912", "lsg1910", "blivre", "rv1909"}
+SUPPORTED_TRANSLATIONS = {"sv", "hs1917", "canisius", "web", "kjv", "luth1912", "lsg1910", "blivre", "rv1909", "ov"}
 LEGACY_TRANSLATIONS = {"asv"}
 ENGLISH_COMMENTARY_KEYS = {"matthew-henry"}
 TRANSLATION_ALIASES = {
@@ -262,6 +262,9 @@ TRANSLATION_ALIASES = {
     "reina-valera-1909": "rv1909",
     "rv09": "rv1909",
     "rvr1909": "rv1909",
+    "openvertaling": "ov",
+    "open-vertaling": "ov",
+    "open_vertaling": "ov",
 }
 COMMENTARY_SOURCE_ALIASES = {
     "matthew-henry": "matthew_henry_nl",

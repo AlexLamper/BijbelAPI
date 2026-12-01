@@ -66,12 +66,12 @@ De parse-endpoints ondersteunen complexe bijbelverwijzingen die traditionele API
 
 ```bash
 # Eén complexe verwijzing (GET)
-curl "https://bijbelapi.com/api/parse/reference/Psalm%20104:26-36,37?version=bb"
+curl "https://bijbelapi.com/api/parse/reference/Psalm%20104:26-36,37?version=ov"
 
 # Parse via POST met gekozen vertaling
 curl -X POST "https://bijbelapi.com/api/parse/reference" \
   -H "Content-Type: application/json" \
-  -d '{"reference": "Lukas 1:39-45[46-55]", "version": "hsv"}'
+  -d '{"reference": "Lukas 1:39-45[46-55]", "version": "ov"}'
 
 # Meerdere verwijzingen
 curl -X POST "https://bijbelapi.com/api/parse/references" \
@@ -99,9 +99,16 @@ curl -X POST "https://bijbelapi.com/api/parse/references" \
 
 Huidige vertaalcodes:
 
+Nederlands:
+
 - `sv` (Statenvertaling)
-- `hsv` (Herziene Statenvertaling)
-- `bb` (BasisBijbel)
+- `hs1917` (De Heilige Schrift 1917)
+- `canisius` (Canisiusbijbel)
+- `ov` (OpenVertaling, hedendaags Nederlands in de lijn van de Statenvertaling, incl. apocriefe boeken; CC0, bron: [openvertaling.nl](https://openvertaling.nl); alias `openvertaling`)
+
+Overige talen: `web`, `kjv` (Engels), `luth1912` (Duits), `lsg1910` (Frans), `blivre` (Portugees), `rv1909` (Spaans).
+
+Commentaren:
 
 - `matthew-henry` (Bijbelcommentaar)
 - `calvijn` (Bijbelcommentaar van Johannes Calvijn in het Nederlands, `calvijn_nl` — eigen vertaling van de publiek-domein Calvin Translation Society-uitgave; wordt hoofdstuk voor hoofdstuk aangevuld, nog niet vertaalde hoofdstukken tonen een tijdelijke melding)
