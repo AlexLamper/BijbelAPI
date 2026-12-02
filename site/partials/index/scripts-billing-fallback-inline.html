@@ -39,8 +39,8 @@
             var label = byId('modalPlanLabel');
             if (!label) return;
             label.textContent = plan === 'pro_yearly'
-                ? 'Pro Jaarlijks — €99,99 / jaar'
-                : 'Pro Maandelijks - €9,99 / maand';
+                ? 'Pro Jaarlijks - €99,99 / jaar'
+                : (plan === 'hobby_monthly' ? 'Hobby - €4,99 / maand' : 'Pro Maandelijks - €9,99 / maand');
         }
 
         function openCheckoutDialogFallback(plan) {
@@ -321,6 +321,8 @@
 
             if (m) m.onclick = function (e) { if (e && e.preventDefault) e.preventDefault(); fallbackCheckout('pro_monthly'); };
             if (y) y.onclick = function (e) { if (e && e.preventDefault) e.preventDefault(); fallbackCheckout('pro_yearly'); };
+            var hb = byId('btnCheckoutHobby');
+            if (hb) hb.onclick = function (e) { if (e && e.preventDefault) e.preventDefault(); fallbackCheckout('hobby_monthly'); };
             if (p) p.onclick = function (e) { if (e && e.preventDefault) e.preventDefault(); fallbackPortal(); };
             if (pText) pText.onclick = function (e) { if (e && e.preventDefault) e.preventDefault(); fallbackPortal(); };
             if (hPro) hPro.onclick = function (e) { if (e && e.preventDefault) e.preventDefault(); fallbackCheckout('pro_monthly'); };

@@ -1,0 +1,169 @@
+"""
+Plans and quotas: anonymous / free key / hobby / pro, premium endpoints,
+search cap and the free-key signup. Uses mongomock instead of a real MongoDB.
+
+Run from the repo root:  python -m unittest tests.test_plans -v
+(needs `pip install mongomock`; the study/search checks need the Bible data
+locally in DATA_DIR, data/ or private-data/ and are skipped otherwise.)
+"""
+
+import os
+import sys
+import unittest
+from datetime import datetime
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+try:
+    import mongomock
+except ImportError:  # pragma: no cover
+    mongomock = None
+
+os.environ["BILLING_ENFORCED"] = "true"
+os.environ["MONGODB_URI"] = "mongodb://mock"
+os.environ["SKIP_PRIVATE_DATA_SYNC"] = "1"
+os.environ["ANON_DAILY_LIMIT"] = "3"
+os.environ["FREE_KEY_DAILY_LIMIT"] = "5"
+os.environ.pop("RESEND_API_KEY", None)
+os.environ.setdefault("INTERNAL_API_KEYS", "internal-test-key")
+
+
+@unittest.skipIf(mongomock is None, "mongomock not installed")
+class Plans(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import billing_mongo
+        import tiers
+
+        cls.client_mongo = mongomock.MongoClient()
+        billing_mongo._client = cls.client_mongo
+        billing_mongo.get_mongo_client = lambda: cls.client_mongo
+        tiers.DAILY_LIMITS[tiers.PLAN_ANON] = 3
+        tiers.DAILY_LIMITS[tiers.PLAN_FREE] = 5
+
+        import main
+        from fastapi.testclient import TestClient
+
+        main.BILLING_ENFORCED = True
+        cls.main = main
+        cls.tiers = tiers
+        cls.c = TestClient(main.app)
+        cls.db = billing_mongo.get_billing_db()
+
+    def setUp(self):
+        for name in ("api_keys", "billing_subscriptions", "usage_daily", "usage_notices"):
+            self.db[name].delete_many({})
+        self.tiers.forget_key_info()
+        self.tiers._mem_minute.clear()
+        self.tiers._mem_daily.clear()
+
+    def _key(self, email, plan_name=None, status="active"):
+        import uuid
+
+        secret = str(uuid.uuid4())
+        r = self.db.api_keys.insert_one({"user_email": email, "api_key": secret, "active": True})
+        if plan_name:
+            self.db.billing_subscriptions.insert_one(
+                {"api_key_id": r.inserted_id, "plan_name": plan_name, "status": status, "updated_at": datetime.utcnow()}
+            )
+        return secret
+
+    def _ip(self, ip):
+        return {"True-Client-IP": ip}
+
+    def test_anonymous_daily_quota_per_real_ip(self):
+        for _ in range(3):
+            r = self.c.get("/api/books", headers=self._ip("1.1.1.1"))
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.headers["X-Plan"], "anon")
+        r = self.c.get("/api/books", headers=self._ip("1.1.1.1"))
+        self.assertEqual(r.status_code, 429)
+        self.assertIn("gratis een API-sleutel", r.json()["message"])
+        self.assertIn("Retry-After", r.headers)
+        # another visitor behind the same proxy is not affected
+        self.assertEqual(self.c.get("/api/books", headers=self._ip("2.2.2.2")).status_code, 200)
+
+    def test_spoofed_forwarded_for_is_ignored(self):
+        for i in range(4):
+            r = self.c.get("/api/books", headers={"True-Client-IP": "3.3.3.3", "X-Forwarded-For": f"9.9.9.{i}"})
+        self.assertEqual(r.status_code, 429)
+
+    def test_free_key_quota_and_remaining_header(self):
+        key = self._key("a@example.com")
+        r = self.c.get("/api/books", headers={"x-api-key": key})
+        self.assertEqual(r.headers["X-Plan"], "free")
+        self.assertEqual(r.headers["X-RateLimit-Limit"], "5")
+        self.assertEqual(r.headers["X-RateLimit-Remaining"], "4")
+        for _ in range(4):
+            self.c.get("/api/books", headers={"x-api-key": key})
+        self.assertEqual(self.c.get("/api/books", headers={"x-api-key": key}).status_code, 429)
+
+    def test_unknown_key_is_rejected(self):
+        self.assertEqual(self.c.get("/api/books", headers={"x-api-key": "nope"}).status_code, 403)
+
+    def test_premium_requires_pro(self):
+        free = self._key("f@example.com")
+        hobby = self._key("h@example.com", "hobby_monthly")
+        pro = self._key("p@example.com", "pro_monthly")
+        url = "/api/commentary?source=matthew-henry&book=Johannes&chapter=3"
+        self.assertEqual(self.c.get(url).status_code, 402)
+        self.assertEqual(self.c.get(url, headers={"x-api-key": free}).status_code, 402)
+        r = self.c.get(url, headers={"x-api-key": hobby})
+        self.assertEqual(r.status_code, 402)
+        self.assertEqual(r.headers["X-Plan"], "hobby")
+        self.assertNotEqual(self.c.get(url, headers={"x-api-key": pro}).status_code, 402)
+        self.assertNotEqual(self.c.get(url, headers={"x-api-key": "internal-test-key"}).status_code, 402)
+
+    def test_cancelled_subscription_falls_back_to_free(self):
+        key = self._key("c@example.com", "pro_monthly", status="canceled")
+        r = self.c.get("/api/books", headers={"x-api-key": key})
+        self.assertEqual(r.headers["X-Plan"], "free")
+
+    def test_free_key_signup_without_email_provider(self):
+        r = self.c.post("/billing/free-key", json={"email": "New@Example.com"}, headers=self._ip("4.4.4.4"))
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        self.assertFalse(body["sent"])
+        r2 = self.c.get("/api/books", headers={"x-api-key": body["api_key"]})
+        self.assertEqual(r2.headers["X-Plan"], "free")
+        # an existing address never gets its key back in the response
+        r3 = self.c.post("/billing/free-key", json={"email": "new@example.com"}, headers=self._ip("4.4.4.5"))
+        self.assertEqual(r3.status_code, 409)
+        self.assertNotIn(body["api_key"], r3.text)
+
+    def test_free_key_signup_rejects_bad_email(self):
+        r = self.c.post("/billing/free-key", json={"email": "geen-mail"}, headers=self._ip("5.5.5.5"))
+        self.assertEqual(r.status_code, 422)
+
+    def test_search_capped_without_paid_plan(self):
+        if "sv" not in self.main.all_versions:
+            self.skipTest("Bible data not present")
+        self.tiers.DAILY_LIMITS[self.tiers.PLAN_ANON] = 1000
+        try:
+            r = self.c.get("/api/search?query=Heere&version=sv", headers=self._ip("6.6.6.6"))
+            self.assertEqual(len(r.json()), self.tiers.UNPAID_SEARCH_CAP)
+            self.assertGreater(int(r.headers["X-Total-Count"]), self.tiers.UNPAID_SEARCH_CAP)
+            pro = self._key("s@example.com", "pro_yearly")
+            r = self.c.get("/api/search?query=Heere&version=sv", headers={"x-api-key": pro})
+            self.assertEqual(len(r.json()), int(r.headers["X-Total-Count"]))
+        finally:
+            self.tiers.DAILY_LIMITS[self.tiers.PLAN_ANON] = 3
+
+    def test_study_endpoint(self):
+        if "ov" not in self.main.STUDY_INDEX:
+            self.skipTest("OpenVertaling study data not present")
+        pro = self._key("st@example.com", "pro_monthly")
+        r = self.c.get("/api/study?book=Johannes&chapter=3&verse=16", headers={"x-api-key": pro})
+        self.assertEqual(r.status_code, 200, r.text)
+        body = r.json()
+        self.assertEqual(body["book"], "John")
+        v = body["verses"][0]
+        self.assertTrue(v["notes"])
+        self.assertTrue(any(ref["book"] == "Romans" for ref in v["references"]))
+        self.assertEqual(self.c.get("/api/study?book=Johannes&chapter=3", headers=self._ip("7.7.7.7")).status_code, 402)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,6 +7,7 @@ from fastapi.security import APIKeyHeader
 from bson import ObjectId
 
 import billing_mongo as billing_db
+import tiers
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import gzip
 import random
 import hashlib
 import hmac
+import functools
 import math
 from datetime import date, datetime, timezone
 from xml.sax.saxutils import escape as xml_escape
@@ -52,7 +54,7 @@ app = FastAPI(
 )
 
 # SlowAPI limiter setup
-limiter = Limiter(key_func=get_remote_address)
+limiter = Limiter(key_func=lambda request: tiers.client_ip(request))
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -84,6 +86,8 @@ STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
 STRIPE_PRICE_ID_PRO_MONTHLY = os.getenv("STRIPE_PRICE_ID_PRO_MONTHLY", "")
 STRIPE_PRICE_ID_PRO_YEARLY = os.getenv("STRIPE_PRICE_ID_PRO_YEARLY", "")
+STRIPE_PRICE_ID_HOBBY_MONTHLY = os.getenv("STRIPE_PRICE_ID_HOBBY_MONTHLY", "")
+BIJBELAPI_PLANS = ("pro_monthly", "pro_yearly", "hobby_monthly")
 APP_BASE_URL = os.getenv("APP_BASE_URL", "http://127.0.0.1:8081")
 BILLING_ENFORCED = os.getenv("BILLING_ENFORCED", "false").lower() == "true"
 DEBUG_BILLING = os.getenv("DEBUG_BILLING", "false").lower() == "true"
@@ -185,19 +189,17 @@ def _inject_canonical_html(relative_path: str) -> HTMLResponse:
     if "<!-- include:" in html:
         html = _expand_html_includes(html, site_dir)
     html = html.replace("{{CANONICAL_ORIGIN}}", public_base_url())
-    html = html.replace("{{FREE_TIER_DAILY_LIMIT}}", f"{FREE_TIER_DAILY_LIMIT:,}".replace(",", "."))
-    html = html.replace("{{PRO_TIER_DAILY_LIMIT}}", f"{PRO_TIER_DAILY_LIMIT:,}".replace(",", "."))
+    def _fmt(n: int) -> str:
+        return f"{n:,}".replace(",", ".")
+    html = html.replace("{{FREE_TIER_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_ANON]))
+    html = html.replace("{{ANON_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_ANON]))
+    html = html.replace("{{FREE_KEY_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_FREE]))
+    html = html.replace("{{HOBBY_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_HOBBY]))
+    html = html.replace("{{PRO_TIER_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_PRO]))
     return HTMLResponse(content=html, media_type="text/html; charset=utf-8")
 
 
-FREE_TIER_DAILY_LIMIT = int(os.getenv("FREE_TIER_DAILY_LIMIT", "50"))
-PRO_TIER_DAILY_LIMIT = int(os.getenv("PRO_TIER_DAILY_LIMIT", "100000"))
 stripe.api_key = STRIPE_SECRET_KEY
-FREE_TIER_USAGE: dict[tuple[str, str], int] = {}
-PRO_TIER_USAGE: dict[tuple[str, str], int] = {}
-FREE_TIER_MINUTE_USAGE: dict[tuple[str, int, str], int] = {}
-PRO_TIER_MINUTE_USAGE: dict[tuple[str, int, str], int] = {}
-PRO_MINUTE_LIMIT_MULTIPLIER = max(2, int(os.getenv("PRO_MINUTE_LIMIT_MULTIPLIER", "30")))
 
 FREE_ROUTE_LIMITS_PER_MINUTE: dict[str, int] = {
     "/api/random": 20,
@@ -210,6 +212,7 @@ FREE_ROUTE_LIMITS_PER_MINUTE: dict[str, int] = {
     "/api/daytext": 5,
     "/api/chapter": 20,
     "/api/commentary": 20,
+    "/api/study": 20,
     "/api/parse/reference": 20,
     "/api/parse/references": 10,
     "/api/commentaries": 10,
@@ -222,6 +225,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Plan", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "X-Total-Count", "X-Search-Truncated", "Retry-After"],
 )
 
 # Serve static files from /site
@@ -231,10 +235,20 @@ app.mount("/public", __import__("fastapi.staticfiles", fromlist=["StaticFiles"])
 # Simple analytics middleware (log endpoint and IP)
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    ip = request.client.host
+    ip = tiers.client_ip(request)
     path = request.url.path
     logging.info(f"Request: {ip} {path}")
     response = await call_next(request)
+    plan = getattr(request.state, "plan", None)
+    if plan:
+        response.headers["X-Plan"] = plan
+    limit = getattr(request.state, "quota_limit", None)
+    if limit is not None:
+        response.headers["X-RateLimit-Limit"] = str(limit)
+        response.headers["X-RateLimit-Remaining"] = str(getattr(request.state, "quota_remaining", 0))
+        response.headers["X-RateLimit-Reset"] = str(tiers.seconds_until_reset())
+        if response.status_code == 429 and getattr(request.state, "quota_remaining", 1) == 0:
+            response.headers["Retry-After"] = str(tiers.seconds_until_reset())
     return response
 
 # --- Multi-version support for Bible texts ---
@@ -936,22 +950,42 @@ def get_verses(book: str, chapter: str, request: Request, version: str = DEFAULT
         raise HTTPException(status_code=404, detail="Hoofdstuk niet gevonden")
 
 @app.get("/api/search")
-def search_verses(request: Request, query: str = Query(..., min_length=1), version: str = DEFAULT_TRANSLATION, x_api_key: Optional[str] = Security(optional_api_key_header)):
+def search_verses(
+    request: Request,
+    response: Response,
+    query: str = Query(..., min_length=1),
+    version: str = DEFAULT_TRANSLATION,
+    limit: Optional[int] = Query(None, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """
+    Search the text. Without a paid plan (Hobby/Pro) at most UNPAID_SEARCH_CAP
+    results are returned; X-Total-Count always holds the full number of hits.
+    """
     ensure_paid_access(request, x_api_key)
     version_key = resolve_version_key(version)
     data = all_versions[version_key]["data"]
+    needle = query.lower()
     results = []
     for book, chapters in data.items():
         for chapter, verses in chapters.items():
             for verse_number, text in verses.items():
-                if query.lower() in text.lower():
+                if needle in text.lower():
                     results.append({
                         "book": book,
                         "chapter": chapter,
                         "verse": verse_number,
                         "text": text,
                     })
-    return results
+    response.headers["X-Total-Count"] = str(len(results))
+    cap = limit
+    if request_plan(request) not in tiers.PAID_PLANS | {tiers.PLAN_INTERNAL}:
+        cap = min(cap or tiers.UNPAID_SEARCH_CAP, tiers.UNPAID_SEARCH_CAP)
+        if len(results) - offset > cap:
+            response.headers["X-Search-Truncated"] = "true"
+    end = offset + cap if cap else None
+    return results[offset:end]
 
 DAYTEXT_POOL = daytext.load_pool()
 
@@ -1042,7 +1076,8 @@ def get_chapter(book: str, chapter: str, request: Request, version: str = DEFAUL
 # --- COMMENTARY ENDPOINT ---
 @app.get("/api/commentary")
 def get_commentary(request: Request, source: str, book: str, chapter: str, verse: str = None, x_api_key: Optional[str] = Security(optional_api_key_header)):
-    ensure_paid_access(request, x_api_key)
+    """Pro: commentary for a chapter or a single verse."""
+    ensure_paid_access(request, x_api_key, premium=True)
     """
     Returns commentary for a chapter or specific verse.
 
@@ -1069,6 +1104,112 @@ def get_commentary(request: Request, source: str, book: str, chapter: str, verse
             raise HTTPException(status_code=404, detail="Vers niet gevonden in commentaar")
         return {verse: verses[verse]}
     return verses
+
+# --- STUDY LAYER (OpenVertaling kanttekeningen, cross references, headings) ---
+# One JSON file per book in <data>/studie/openvertaling/, read lazily so the
+# ~37 MB of notes do not sit in memory until somebody asks for them.
+STUDY_SOURCES = {"ov": "openvertaling"}
+
+
+def _study_index() -> dict[str, dict[str, str]]:
+    index: dict[str, dict[str, str]] = {}
+    for version_key, folder in STUDY_SOURCES.items():
+        for base in _bible_data_candidate_dirs():
+            study_dir = os.path.join(base, "studie", folder)
+            if not os.path.isdir(study_dir):
+                continue
+            books: dict[str, str] = {}
+            for fname in sorted(os.listdir(study_dir)):
+                if not fname.endswith(".json"):
+                    continue
+                path = os.path.join(study_dir, fname)
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        head = f.read(300)
+                    m = re.match(r'\{"book":"([^"]+)"', head)
+                    if m:
+                        books[m.group(1)] = path
+                except OSError:
+                    continue
+            if books:
+                index[version_key] = books
+                logging.info(f"Study layer '{version_key}' gevonden in {study_dir} ({len(books)} boeken)")
+                break
+    return index
+
+
+STUDY_INDEX = _study_index()
+
+
+@functools.lru_cache(maxsize=12)
+def _load_study_book(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+@app.get("/api/study")
+def get_study(
+    request: Request,
+    book: str,
+    chapter: str,
+    verse: Optional[str] = None,
+    version: str = "ov",
+    include_text: bool = True,
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """
+    Pro: study layer for a chapter or one verse - kanttekeningen (current
+    wording plus the original 1888 wording in `sv1888`), cross references
+    resolved to book/chapter/verse, section headings, the chapter summary and,
+    for a whole chapter, the book introduction. Currently available for the
+    OpenVertaling (`version=ov`, CC0).
+    """
+    ensure_paid_access(request, x_api_key, premium=True)
+    version_key = get_version_key(version) or version.lower()
+    books = STUDY_INDEX.get(version_key)
+    if not books:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Geen studie-gegevens voor vertaling '{version}'. Beschikbaar: {', '.join(sorted(STUDY_INDEX)) or 'geen'}.",
+        )
+    book_key = resolve_book_name_for_data(book, books)
+    if not book_key:
+        raise HTTPException(status_code=404, detail="Boek niet gevonden")
+    data = _load_study_book(books[book_key])
+    ch = data.get("chapters", {}).get(str(chapter))
+    if ch is None:
+        raise HTTPException(status_code=404, detail="Hoofdstuk niet gevonden")
+    text = all_versions.get(version_key, {}).get("data", {}).get(book_key, {}).get(str(chapter), {})
+
+    def _verse_entry(v: str) -> dict:
+        entry = {"verse": v}
+        if include_text:
+            entry["text"] = text.get(v)
+        extra = ch.get("verses", {}).get(v, {})
+        entry["notes"] = extra.get("notes", [])
+        entry["references"] = extra.get("references", [])
+        return entry
+
+    out: dict[str, Any] = {
+        "version": version_key,
+        "book": book_key,
+        "book_nl": data.get("name_nl"),
+        "chapter": str(chapter),
+        "summary": ch.get("summary"),
+        "headings": ch.get("headings", []),
+        "license": "CC0 1.0",
+        "source": "OpenVertaling, https://openvertaling.nl",
+    }
+    if verse is not None:
+        if verse not in text and verse not in ch.get("verses", {}):
+            raise HTTPException(status_code=404, detail="Vers niet gevonden")
+        out["headings"] = [h for h in out["headings"] if h.get("verse") == str(verse)]
+        out["verses"] = [_verse_entry(str(verse))]
+    else:
+        out["intro"] = data.get("intro")
+        numbers = list(text.keys()) or list(ch.get("verses", {}).keys())
+        out["verses"] = [_verse_entry(v) for v in numbers]
+    return out
 
 @app.on_event("startup")
 def _startup_billing_mongo():
@@ -1112,58 +1253,7 @@ def verify_api_key(key: str = Security(api_key_header)):
 
 
 def _request_client_ip(request: Request) -> str:
-    if request.client and request.client.host:
-        return request.client.host
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return "unknown"
-
-
-def _enforce_free_tier_limit(request: Request) -> None:
-    today = date.today().isoformat()
-    ip = _request_client_ip(request)
-    usage_key = (ip, today)
-    count = FREE_TIER_USAGE.get(usage_key, 0) + 1
-    FREE_TIER_USAGE[usage_key] = count
-    if count > FREE_TIER_DAILY_LIMIT:
-        billing_trace(
-            "free_tier_geblokkeerd",
-            ip=ip,
-            count=count,
-            limiet=FREE_TIER_DAILY_LIMIT,
-            path=str(request.url.path),
-        )
-        raise HTTPException(
-            status_code=429,
-            detail=(
-                f"Gratis limiet bereikt ({FREE_TIER_DAILY_LIMIT} req/dag per IP). "
-                "Upgrade naar Pro voor 100.000 req/dag — vanaf \u20ac9,99/maand op bijbelapi.com."
-            ),
-        )
-
-
-def _enforce_pro_tier_limit(request: Request, api_key: str) -> None:
-    today = date.today().isoformat()
-    token = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:32]
-    usage_key = (token, today)
-    count = PRO_TIER_USAGE.get(usage_key, 0) + 1
-    PRO_TIER_USAGE[usage_key] = count
-    if count > PRO_TIER_DAILY_LIMIT:
-        billing_trace(
-            "pro_tier_geblokkeerd",
-            count=count,
-            limiet=PRO_TIER_DAILY_LIMIT,
-            path=str(request.url.path),
-            api_key=_mask_api_key_for_log(api_key),
-        )
-        raise HTTPException(
-            status_code=429,
-            detail=(
-                "Pro fair-use limiet voor vandaag bereikt. Neem contact op bij ongebruikelijk hoge load "
-                "of probeer morgen opnieuw."
-            ),
-        )
+    return tiers.client_ip(request)
 
 
 def _route_minute_limit(path: str) -> int:
@@ -1172,35 +1262,6 @@ def _route_minute_limit(path: str) -> int:
     if path.startswith("/api/parse/reference/"):
         return FREE_ROUTE_LIMITS_PER_MINUTE["/api/parse/reference"]
     return 30
-
-
-def _enforce_tiered_minute_limit(request: Request, key: Optional[str]) -> None:
-    path = str(request.url.path)
-    free_limit = _route_minute_limit(path)
-    bucket = int(math.floor(datetime.utcnow().timestamp() / 60))
-
-    if key:
-        token = hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
-        usage_key = (token, bucket, path)
-        count = PRO_TIER_MINUTE_USAGE.get(usage_key, 0) + 1
-        PRO_TIER_MINUTE_USAGE[usage_key] = count
-        pro_limit = free_limit * PRO_MINUTE_LIMIT_MULTIPLIER
-        if count > pro_limit:
-            raise HTTPException(
-                status_code=429,
-                detail=f"Pro limiet bereikt: {pro_limit} requests per minuut voor dit endpoint.",
-            )
-        return
-
-    ip = _request_client_ip(request)
-    usage_key = (ip, bucket, path)
-    count = FREE_TIER_MINUTE_USAGE.get(usage_key, 0) + 1
-    FREE_TIER_MINUTE_USAGE[usage_key] = count
-    if count > free_limit:
-        raise HTTPException(
-            status_code=429,
-            detail=f"Free limiet bereikt: {free_limit} requests per minuut voor dit endpoint.",
-        )
 
 
 # First-party consumers (BijbelStudie's server) that must not be billed or
@@ -1215,49 +1276,116 @@ def _is_internal_key(key: Optional[str]) -> bool:
     return any(hmac.compare_digest(key, k) for k in INTERNAL_API_KEYS)
 
 
-def ensure_paid_access(request: Request, key: Optional[str]) -> None:
-    """
-    Enforce billing entitlement when BILLING_ENFORCED=true.
-    """
-    if _is_internal_key(key):
-        return
-    if not BILLING_ENFORCED:
-        return
-    if not key:
-        _enforce_tiered_minute_limit(request, None)
-        _enforce_free_tier_limit(request)
-        return
+def _usage_db():
+    """Billing DB when MongoDB is configured, else None (memory counters)."""
+    if billing_db.mongo_config_error():
+        return None
+    try:
+        db = billing_db.get_billing_db()
+        tiers.ensure_usage_indexes(db)
+        return db
+    except Exception:
+        return None
 
+
+def _lookup_key(key: str) -> dict:
+    """Plan for an API key, cached briefly. Raises 403 for unknown or revoked keys."""
+    info = tiers.cached_key_info(key)
+    if info is not None:
+        if info.get("invalid"):
+            raise HTTPException(status_code=403, detail="Ongeldige of ingetrokken API-sleutel")
+        return info
     _require_mongo_configured()
     billing_db.ensure_billing_indexes()
     db = billing_db.get_billing_db()
-    api_key_doc = billing_db.mongo_find_active_api_key_by_secret(db, key)
-    if not api_key_doc:
-        billing_trace(
-            "ensure_paid_access: geweigerd ongeldige_sleutel",
-            path=str(request.url.path),
-            api_key=_mask_api_key_for_log(key),
+    doc = billing_db.mongo_find_api_key_by_secret(db, key)
+    if not doc or doc.get("revoked"):
+        tiers.store_key_info(key, {"invalid": True})
+        billing_trace("ensure_paid_access: geweigerd ongeldige_sleutel", api_key=_mask_api_key_for_log(key))
+        raise HTTPException(status_code=403, detail="Ongeldige of ingetrokken API-sleutel")
+    subscription = billing_db.mongo_find_latest_subscription_by_api_key_id(db, doc["_id"])
+    info = {
+        "id": str(doc["_id"]),
+        "email": doc.get("user_email"),
+        "plan": tiers.plan_from_subscription(subscription),
+    }
+    tiers.store_key_info(key, info)
+    return info
+
+
+def _upgrade_hint(plan: str) -> str:
+    base = public_base_url().rstrip("/")
+    if plan == tiers.PLAN_ANON:
+        return f"Vraag gratis een API-sleutel aan op {base}/#pricing voor {tiers.DAILY_LIMITS[tiers.PLAN_FREE]} requests per dag."
+    if plan == tiers.PLAN_FREE:
+        return f"Upgrade naar Hobby of Pro op {base}/#pricing voor meer requests."
+    if plan == tiers.PLAN_HOBBY:
+        return f"Upgrade naar Pro op {base}/#pricing voor {tiers.DAILY_LIMITS[tiers.PLAN_PRO]:,} requests per dag.".replace(",", ".")
+    return "Neem contact op bij structureel hogere load."
+
+
+def request_plan(request: Request) -> str:
+    """Plan resolved by ensure_paid_access for this request (anon when billing is off)."""
+    return getattr(request.state, "plan", tiers.PLAN_PRO if not BILLING_ENFORCED else tiers.PLAN_ANON)
+
+
+def ensure_paid_access(request: Request, key: Optional[str], premium: bool = False) -> None:
+    """
+    Resolve the caller's plan, enforce its per-minute and daily quota and, for
+    premium endpoints, require Pro. Sets request.state.plan / quota info, which
+    the middleware turns into X-Plan and X-RateLimit-* headers.
+    """
+    if _is_internal_key(key):
+        request.state.plan = tiers.PLAN_INTERNAL
+        return
+    if not BILLING_ENFORCED:
+        request.state.plan = tiers.PLAN_PRO
+        return
+
+    if key:
+        info = _lookup_key(key)
+        plan = info["plan"]
+        subject = f"key:{info['id']}"
+    else:
+        info = None
+        plan = tiers.PLAN_ANON
+        subject = f"ip:{tiers.client_ip(request)}"
+    request.state.plan = plan
+
+    if premium and plan not in tiers.PREMIUM_PLANS:
+        raise HTTPException(
+            status_code=402,
+            detail=(
+                "Dit endpoint (commentaren en kanttekeningen) is onderdeel van BijbelAPI Pro. "
+                f"Bekijk de plannen op {public_base_url().rstrip('/')}/#pricing."
+            ),
         )
-        raise HTTPException(status_code=403, detail="Ongeldige of verlopen sleutel")
-    subscription = billing_db.mongo_find_latest_subscription_by_api_key_id(db, api_key_doc["_id"])
-    if not subscription or subscription.get("status") not in {"active", "trialing"}:
-        billing_trace(
-            "ensure_paid_access: geweigerd geen_actief_abonnement",
-            path=str(request.url.path),
-            api_key=_mask_api_key_for_log(key),
-            subscription_status=(subscription or {}).get("status"),
+
+    path = str(request.url.path)
+    if path.startswith("/api/parse/reference/"):
+        path = "/api/parse/reference"
+    minute_limit = _route_minute_limit(path) * tiers.MINUTE_MULTIPLIER[plan]
+    if tiers.incr_minute(subject, path) > minute_limit:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Limiet bereikt: {minute_limit} requests per minuut voor dit endpoint ({tiers.PLAN_LABELS[plan]}-plan). {_upgrade_hint(plan)}",
         )
-        raise HTTPException(status_code=402, detail="Geen actief abonnement")
-    _enforce_tiered_minute_limit(request, key)
-    _enforce_pro_tier_limit(request, key)
-    if BILLING_TRACE_REQUESTS:
-        billing_trace(
-            "ensure_paid_access: ok_pro_request",
-            path=str(request.url.path),
-            api_key=_mask_api_key_for_log(key),
-            subscription_status=subscription.get("status"),
-            plan=subscription.get("plan_name"),
+
+    daily_limit = tiers.DAILY_LIMITS[plan]
+    db = _usage_db()
+    count = tiers.incr_daily(db, subject)
+    request.state.quota_limit = daily_limit
+    request.state.quota_remaining = max(0, daily_limit - count)
+    if info is not None:
+        tiers.maybe_send_quota_warning(db, info, count, daily_limit, public_base_url())
+    if count > daily_limit:
+        billing_trace("daglimiet_bereikt", plan=plan, count=count, limiet=daily_limit, path=path)
+        raise HTTPException(
+            status_code=429,
+            detail=f"Daglimiet bereikt ({daily_limit} requests per dag, {tiers.PLAN_LABELS[plan]}-plan). {_upgrade_hint(plan)}",
         )
+    if BILLING_TRACE_REQUESTS and key:
+        billing_trace("ensure_paid_access: ok", path=path, api_key=_mask_api_key_for_log(key), plan=plan)
 
 @app.get("/secure-data", include_in_schema=False)
 @limiter.limit("10/minute")
@@ -1332,6 +1460,7 @@ def get_price_id_for_plan(plan: str) -> str:
     plan_map = {
         "pro_monthly": STRIPE_PRICE_ID_PRO_MONTHLY,
         "pro_yearly": STRIPE_PRICE_ID_PRO_YEARLY,
+        "hobby_monthly": STRIPE_PRICE_ID_HOBBY_MONTHLY,
     }
     price_id = plan_map.get(plan)
     if not price_id:
@@ -1528,6 +1657,8 @@ def billing_status(request: Request, key: str = Security(api_key_header)):
         return {
             "active": False,
             "plan": "free",
+            "tier": tiers.PLAN_FREE,
+            "daily_request_limit": tiers.DAILY_LIMITS[tiers.PLAN_FREE],
             "status": "inactive",
             "email_masked": _mask_email_public(str(api_key.get("user_email") or "")),
         }
@@ -1536,6 +1667,8 @@ def billing_status(request: Request, key: str = Security(api_key_header)):
     body = {
         "active": subscription.get("status") in {"active", "trialing"},
         "plan": subscription.get("plan_name"),
+        "tier": tiers.plan_from_subscription(subscription),
+        "daily_request_limit": tiers.DAILY_LIMITS[tiers.plan_from_subscription(subscription)],
         "status": subscription.get("status"),
         "current_period_end": cpe.isoformat() if hasattr(cpe, "isoformat") else (cpe if isinstance(cpe, str) else None),
         "email_masked": _mask_email_public(raw_email) if raw_email else "",
@@ -1553,25 +1686,119 @@ def billing_status(request: Request, key: str = Security(api_key_header)):
 @app.get("/billing/plans", include_in_schema=False)
 @limiter.limit("30/minute")
 def billing_plans(request: Request):
+    L = tiers.DAILY_LIMITS
     return {
         "currency": "eur",
+        "anon": {
+            "price_monthly": 0,
+            "daily_request_limit": L[tiers.PLAN_ANON],
+            "requires_api_key": False,
+            "premium": False,
+            "description": "Zonder sleutel, per IP-adres. Om de API te proberen.",
+        },
         "free": {
             "price_monthly": 0,
-            "daily_request_limit": FREE_TIER_DAILY_LIMIT,
-            "requires_api_key": False,
-            "description": "Generous free tier met daglimiet per IP.",
+            "daily_request_limit": L[tiers.PLAN_FREE],
+            "requires_api_key": True,
+            "premium": False,
+            "signup": "/billing/free-key",
+            "key_by_email": tiers.email_configured(),
+        },
+        "hobby_monthly": {
+            "price_monthly": 4.99,
+            "available": bool(STRIPE_PRICE_ID_HOBBY_MONTHLY),
+            "daily_request_limit": L[tiers.PLAN_HOBBY],
+            "requires_api_key": True,
+            "premium": False,
         },
         "pro_monthly": {
-            "price_id": STRIPE_PRICE_ID_PRO_MONTHLY or "configure_in_env",
-            "daily_request_limit": PRO_TIER_DAILY_LIMIT,
+            "price_monthly": 9.99,
+            "available": bool(STRIPE_PRICE_ID_PRO_MONTHLY),
+            "daily_request_limit": L[tiers.PLAN_PRO],
             "requires_api_key": True,
+            "premium": True,
         },
         "pro_yearly": {
-            "price_id": STRIPE_PRICE_ID_PRO_YEARLY or "configure_in_env",
-            "daily_request_limit": PRO_TIER_DAILY_LIMIT,
+            "price_yearly": 99.99,
+            "available": bool(STRIPE_PRICE_ID_PRO_YEARLY),
+            "daily_request_limit": L[tiers.PLAN_PRO],
             "requires_api_key": True,
+            "premium": True,
         },
+        "premium_endpoints": ["/api/commentary", "/api/study"],
+        "unpaid_search_cap": tiers.UNPAID_SEARCH_CAP,
         "billing_enforced": BILLING_ENFORCED,
+    }
+
+
+class FreeKeyRequest(BaseModel):
+    email: str
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[a-z]{2,24}$", re.IGNORECASE)
+
+
+@app.post("/billing/free-key", include_in_schema=False)
+@limiter.limit("3/hour")
+def create_free_key(request: Request, payload: FreeKeyRequest):
+    """
+    Free API key for an e-mail address. With RESEND_API_KEY set the key is
+    only sent by e-mail (so the address is verified and nobody can fetch
+    someone else's key). Without e-mail configured a new key is returned
+    directly; an existing key is never returned in the response.
+    """
+    email = payload.email.strip().lower()
+    if not _EMAIL_RE.match(email):
+        raise HTTPException(status_code=422, detail="Vul een geldig e-mailadres in")
+    _require_mongo_configured()
+    billing_db.ensure_billing_indexes()
+    db = billing_db.get_billing_db()
+    existing = billing_db.mongo_find_api_key_by_email(db, email)
+    if existing is None:
+        # Stripe checkouts store the address as typed; match case-insensitively too.
+        existing = db.api_keys.find_one({"user_email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
+    base = public_base_url().rstrip("/")
+    limit = tiers.DAILY_LIMITS[tiers.PLAN_FREE]
+
+    def _mail(key_value: str, is_new: bool) -> bool:
+        intro = "Hier is je gratis BijbelAPI-sleutel." if is_new else "Je vroeg je BijbelAPI-sleutel opnieuw op."
+        return tiers.send_email(
+            email,
+            "Je BijbelAPI-sleutel",
+            (
+                f"Hoi,\n\n{intro}\n\n    {key_value}\n\n"
+                f"Stuur hem mee in de header x-api-key. Het gratis plan geeft je {limit} requests per dag.\n"
+                f"Voorbeeld:\n    curl -H \"x-api-key: {key_value}\" \"{base}/api/verse?book=Johannes&chapter=3&verse=16\"\n\n"
+                f"Meer nodig, of commentaren en kanttekeningen? Zie {base}/#pricing\n\nGroet,\nBijbelAPI"
+            ),
+            background=False,
+        )
+
+    if existing is not None:
+        if tiers.email_configured() and _mail(existing["api_key"], False):
+            return {"sent": True, "message": "Er bestaat al een sleutel voor dit adres. We hebben hem opnieuw naar je gemaild."}
+        raise HTTPException(
+            status_code=409,
+            detail="Voor dit e-mailadres bestaat al een sleutel. Kijk in je eerdere mail of neem contact op via info@bijbelquiz.com.",
+        )
+
+    key_value = str(uuid.uuid4())
+    try:
+        doc = billing_db.mongo_insert_api_key(db, email, key_value, True)
+    except Exception:
+        raise HTTPException(status_code=409, detail="Voor dit e-mailadres bestaat al een sleutel.")
+    db.api_keys.update_one({"_id": doc["_id"]}, {"$set": {"source": "free_signup", "signup_ip": tiers.client_ip(request)}})
+    billing_trace("free_key:aangemaakt", email=_mask_email_for_log(email))
+    if tiers.email_configured():
+        if _mail(key_value, True):
+            return {"sent": True, "message": f"Je sleutel is verstuurd naar {_mask_email_public(email)}."}
+        logging.warning("free-key: e-mail versturen mislukt, sleutel direct getoond")
+    return {
+        "sent": False,
+        "api_key": key_value,
+        "plan": "free",
+        "daily_request_limit": limit,
+        "message": "Bewaar deze sleutel goed: hij wordt maar één keer getoond.",
     }
 
 
@@ -1737,26 +1964,29 @@ async def stripe_webhook(request: Request):
             stripe_price_id = price_obj.get("id")
         elif isinstance(price_obj, str):
             stripe_price_id = price_obj
-        if stripe_price_id == STRIPE_PRICE_ID_PRO_YEARLY:
+        if stripe_price_id and stripe_price_id == STRIPE_PRICE_ID_PRO_YEARLY:
             plan_name = "pro_yearly"
+        elif stripe_price_id and stripe_price_id == STRIPE_PRICE_ID_HOBBY_MONTHLY:
+            plan_name = "hobby_monthly"
         else:
             plan_name = "pro_monthly"
 
     md = data.get("metadata")
     if isinstance(md, dict):
         mp = md.get("plan")
-        if mp in ("pro_monthly", "pro_yearly"):
+        if mp in BIJBELAPI_PLANS:
             plan_name = mp
             if not stripe_price_id:
-                stripe_price_id = (
-                    STRIPE_PRICE_ID_PRO_YEARLY if mp == "pro_yearly" else STRIPE_PRICE_ID_PRO_MONTHLY
-                ) or None
+                stripe_price_id = {
+                    "pro_yearly": STRIPE_PRICE_ID_PRO_YEARLY,
+                    "hobby_monthly": STRIPE_PRICE_ID_HOBBY_MONTHLY,
+                }.get(mp, STRIPE_PRICE_ID_PRO_MONTHLY) or None
 
     # Dit Stripe-account is gedeeld met BijbelStudie: elke BijbelStudie Pro-checkout
     # komt hier ook binnen. Alleen sessies uit create_checkout_session hierboven
     # dragen metadata.plan; zonder die guard kreeg elke BijbelStudie-abonnee een
     # actieve API-key.
-    is_own_checkout = isinstance(md, dict) and md.get("plan") in ("pro_monthly", "pro_yearly")
+    is_own_checkout = isinstance(md, dict) and md.get("plan") in BIJBELAPI_PLANS
 
     if event_type == "checkout.session.completed" and not is_own_checkout:
         billing_trace(
@@ -1812,9 +2042,20 @@ async def stripe_webhook(request: Request):
         if stripe_subscription_id:
             subscription = billing_db.mongo_find_subscription_by_stripe_sub_id(db, stripe_subscription_id)
             if subscription:
+                update_fields: dict[str, Any] = {"status": "active", "updated_at": datetime.utcnow()}
+                # Plan switch through the Stripe portal (Hobby <-> Pro).
+                known_prices = {
+                    STRIPE_PRICE_ID_PRO_MONTHLY: "pro_monthly",
+                    STRIPE_PRICE_ID_PRO_YEARLY: "pro_yearly",
+                    STRIPE_PRICE_ID_HOBBY_MONTHLY: "hobby_monthly",
+                }
+                known_prices.pop("", None)
+                if event_type == "customer.subscription.updated" and stripe_price_id in known_prices:
+                    update_fields["plan_name"] = known_prices[stripe_price_id]
+                    update_fields["stripe_price_id"] = stripe_price_id
                 db.billing_subscriptions.update_one(
                     {"_id": subscription["_id"]},
-                    {"$set": {"status": "active", "updated_at": datetime.utcnow()}},
+                    {"$set": update_fields},
                 )
                 billing_trace(
                     "stripe_webhook:subscription_geüpdatet",
@@ -1842,11 +2083,9 @@ async def stripe_webhook(request: Request):
                 aid = subscription.get("api_key_id") if subscription else None
                 if isinstance(aid, ObjectId):
                     api_key_obj = billing_db.mongo_find_api_key_by_id(db, aid)
-                    billing_db.mongo_set_api_key_active_by_id(
-                        db,
-                        aid,
-                        event_type != "customer.subscription.deleted",
-                    )
+                    # The key stays usable: without an active subscription it
+                    # simply falls back to the free plan.
+                    billing_db.mongo_set_api_key_active_by_id(db, aid, True)
                 billing_trace(
                     "stripe_webhook:subscription_achterstallig_of_beeindigd",
                     nieuwe_status=new_status,
@@ -1860,6 +2099,7 @@ async def stripe_webhook(request: Request):
     else:
         billing_trace("stripe_webhook:geen_handler_voor_event_type", event_type=event_type)
 
+    tiers.forget_key_info()
     billing_trace("stripe_webhook:klaar", event_id=event_id, event_type=event_type)
     return {"status": "succes"}
 

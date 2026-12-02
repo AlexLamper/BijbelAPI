@@ -8,8 +8,11 @@ services:
     healthCheckPath: /health
     envVars:
       # Secrets in Render Dashboard handmatig/koppelen: MONGODB_URI, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
-      # STRIPE_PRICE_ID_PRO_MONTHLY, STRIPE_PRICE_ID_PRO_YEARLY. Optioneel: BILLING_ENFORCED=true, APP_BASE_URL,
-      # FREE_TIER_DAILY_LIMIT, PRO_TIER_DAILY_LIMIT, DEBUG_BILLING=false
+      # STRIPE_PRICE_ID_PRO_MONTHLY, STRIPE_PRICE_ID_PRO_YEARLY, STRIPE_PRICE_ID_HOBBY_MONTHLY (Hobby-kaart verdwijnt zonder).
+      # RESEND_API_KEY + EMAIL_FROM: gratis sleutels per mail (= e-mail geverifieerd) en de 80%-limietmail.
+      # Optioneel: ANON_DAILY_LIMIT (25), FREE_KEY_DAILY_LIMIT (500), HOBBY_DAILY_LIMIT (10000),
+      # PRO_TIER_DAILY_LIMIT (100000), UNPAID_SEARCH_CAP (100), DEBUG_BILLING=false.
+      # Let op: een oude FREE_TIER_DAILY_LIMIT wordt nog gelezen als anonieme limiet als ANON_DAILY_LIMIT ontbreekt.
       # INTERNAL_API_KEYS: comma-separated first-party keys (BijbelStudie server), skip billing + limits.
       - key: PYTHON_VERSION
         value: 3.11

@@ -33,8 +33,9 @@
 | GET      | `/api/daytext?seed=...`                                     | Dagtekst uit een samengestelde lijst (daytext/pool.json), per Amsterdamse kalenderdag; seed=jjjj-mm-dd kiest die dag. Extra veld `verse_end` bij korte passages |
 | GET      | `/api/versions`                                             | Beschikbare vertalingen + metadata                          |
 | GET      | `/api/chapter?book=...&chapter=...`                         | Hele hoofdstuk                                              |
-| GET      | `/api/commentary?source=...&book=...&chapter=...`           | Commentaar op een heel hoofdstuk (bijv. `matthew_henry_nl`) |
-| GET      | `/api/commentary?source=...&book=...&chapter=...&verse=...` | Commentaar op één vers                                      |
+| GET      | `/api/commentary?source=...&book=...&chapter=...`           | **Pro** - commentaar op een heel hoofdstuk (bijv. `matthew_henry_nl`) |
+| GET      | `/api/commentary?source=...&book=...&chapter=...&verse=...` | **Pro** - commentaar op één vers                                      |
+| GET      | `/api/study?book=...&chapter=...[&verse=...]`               | **Pro** - OpenVertaling-kanttekeningen (ook SV 1888), kruisverwijzingen, kopjes, samenvatting |
 | **POST** | `**/api/parse/reference`**                                  | **Complexe verwijzing parseren (JSON-body)**                |
 | **GET**  | `**/api/parse/reference/{ref}`**                            | **Verwijzing via URL parseren**                             |
 | **POST** | `**/api/parse/references`**                                 | **Meerdere verwijzingen tegelijk**                          |
@@ -44,6 +45,19 @@ De **publieke BijbelAPI** staat in:
 
 - `/docs` – Swagger UI  
 - `/redoc` – ReDoc
+
+## Plannen en limieten
+
+| Plan | Prijs | Requests per dag | Extra |
+| --- | --- | --- | --- |
+| Anoniem (geen sleutel) | gratis | 25 per IP | om te proberen |
+| Gratis sleutel (`POST /billing/free-key`) | gratis | 500 | zoeken max. 100 resultaten |
+| Hobby | €4,99 / maand | 10.000 | volledige zoekresultaten |
+| Pro | €9,99 / maand of €99,99 / jaar | 100.000 | `/api/commentary` en `/api/study` |
+
+Stuur de sleutel mee in de header `x-api-key`. Elke response bevat `X-Plan`, `X-RateLimit-Limit`, `X-RateLimit-Remaining` en `X-RateLimit-Reset` (seconden tot middernacht, Amsterdamse tijd). `/api/search` geeft `X-Total-Count`. Dagtellers staan in MongoDB (`usage_daily`, met TTL), dus ze overleven een deploy.
+
+Gratis sleutels: met `RESEND_API_KEY` ingesteld gaat de sleutel alleen per mail (het adres is dan gecontroleerd); zonder wordt een nieuwe sleutel direct getoond. Een bestaande sleutel wordt nooit in de response teruggegeven.
 
 ## Slim verwijzingen parsen
 
@@ -118,7 +132,6 @@ Commentaren:
 Geplande richtingen:
 
 - Meer Nederlandse en meertalige bijbeldatasets toevoegen.
-- Rijkere limieten en gebruiksregeling per API-sleutel.
 - Technische en productdocumentatie verder verbeteren.
 - Meer tooling rond databeheer, transformatie en validatie.
 

@@ -5,9 +5,9 @@
                 <!-- Header -->
                 <div class="mb-12 text-center fade-in-section">
                     <p class="mb-3 text-sm font-semibold uppercase tracking-widest text-blue-600">Eenvoudige pricing</p>
-                    <h2 class="mb-3 text-3xl font-bold tracking-tight text-slate-900">Start gratis, schaal naar Pro</h2>
+                    <h2 class="mb-3 text-3xl font-bold tracking-tight text-slate-900">Start gratis, groei mee</h2>
                     <p class="mx-auto max-w-xl text-base leading-relaxed text-slate-500">
-                        De gratis tier is voldoende om te integreren en te testen. Zodra je de API serieus inzet, upgrade je eenvoudig naar Pro.
+                        Vraag een gratis sleutel aan om te bouwen. Gaat je app live, kies dan Hobby. Wil je kanttekeningen, kruisverwijzingen en commentaren in je app, dan is er Pro.
                     </p>
                 </div>
 
@@ -16,7 +16,7 @@
                     <div class="flex items-start gap-3">
                         <svg class="mt-0.5 h-5 w-5 flex-shrink-0 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                         <div>
-                            <p class="text-sm font-semibold text-emerald-950">Je hebt een actief Pro-abonnement</p>
+                            <p id="billingProActiveTitle" class="text-sm font-semibold text-emerald-950">Je hebt een actief Pro-abonnement</p>
                             <p id="billingProActiveDetail" class="mt-1 text-sm text-emerald-900"></p>
                             <p class="mt-2 text-xs text-emerald-800">Gebruik je sleutel via de header <code class="rounded bg-emerald-100 px-1 font-mono text-emerald-950">x-api-key: JOUW-SLEUTEL</code> bij elke request. <a href="#pro-gebruik" class="font-medium underline">Zie codevoorbeelden.</a></p>
                             <button type="button" id="btnPortal" class="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-800 underline hover:text-emerald-900">
@@ -27,25 +27,52 @@
                 </div>
 
                 <!-- Pricing cards -->
-                <div class="grid gap-6 sm:grid-cols-3 fade-in-section">
-                    <!-- Free -->
-                    <article class="flex flex-col rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+                <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 fade-in-section">
+                    <!-- Free (key by e-mail) -->
+                    <article id="freeKeyCard" class="flex flex-col rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
                         <p class="mb-1 text-xs font-semibold uppercase tracking-widest text-slate-500">Gratis</p>
                         <div class="mb-1 flex items-end gap-1">
                             <span class="text-4xl font-bold text-slate-900">€0</span>
                             <span class="mb-1 text-sm text-slate-500">/ maand</span>
                         </div>
-                        <p class="mb-6 text-sm text-slate-500">Voor verkennen en kleine projecten.</p>
-                        <ul class="mb-8 space-y-3 flex-1 text-sm text-slate-700">
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong>{{FREE_TIER_DAILY_LIMIT}} requests per dag</strong> per IP-adres</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Alle kern-endpoints: verse, passage, search, daytext</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Geen creditcard vereist</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg><span class="text-slate-400">Geen API-sleutel</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg><span class="text-slate-400">Rate-limited na {{FREE_TIER_DAILY_LIMIT}} req</span></li>
+                        <p class="mb-6 text-sm text-slate-500">Voor bouwen en testen.</p>
+                        <ul class="mb-6 space-y-3 flex-1 text-sm text-slate-700">
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong>{{FREE_KEY_DAILY_LIMIT}} requests per dag</strong> met gratis sleutel</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Alle vertalingen, zoeken, parsing en dagtekst</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Zonder sleutel: {{ANON_DAILY_LIMIT}} per dag per IP om te proberen</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg><span class="text-slate-400">Zoeken max. 100 resultaten</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg><span class="text-slate-400">Geen commentaren of kanttekeningen</span></li>
                         </ul>
-                        <a href="/docs" class="mt-auto inline-flex w-full justify-center rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
-                            Open documentatie
-                        </a>
+                        <form id="freeKeyForm" class="mt-auto space-y-2" novalidate>
+                            <label for="freeKeyEmail" class="sr-only">E-mailadres</label>
+                            <input type="email" id="freeKeyEmail" name="email" required autocomplete="email" placeholder="jij@voorbeeld.nl"
+                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600">
+                            <button type="submit" id="btnFreeKey" class="inline-flex w-full justify-center rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors">
+                                Gratis sleutel aanvragen
+                            </button>
+                            <p id="freeKeyResult" class="hidden text-xs leading-relaxed text-slate-600 break-all" role="status" aria-live="polite"></p>
+                        </form>
+                    </article>
+
+                    <!-- Hobby -->
+                    <article id="hobbySubscribeCard" class="flex flex-col rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+                        <p class="mb-1 text-xs font-semibold uppercase tracking-widest text-slate-500">Hobby</p>
+                        <div class="mb-1 flex items-end gap-1">
+                            <span class="text-4xl font-bold text-slate-900">€4,99</span>
+                            <span class="mb-1 text-sm text-slate-500">/ maand</span>
+                        </div>
+                        <p class="mb-6 text-sm text-slate-500">Voor je eigen app of website in productie.</p>
+                        <ul class="mb-8 space-y-3 flex-1 text-sm text-slate-700">
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong>{{HOBBY_DAILY_LIMIT}} requests per dag</strong></span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Alles uit Gratis</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Volledige zoekresultaten</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Hogere limiet per minuut</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg><span class="text-slate-400">Geen commentaren of kanttekeningen</span></li>
+                        </ul>
+                        <button type="button" id="btnCheckoutHobby" class="mt-auto inline-flex w-full justify-center rounded-xl border border-slate-900 bg-white px-4 py-3 text-sm font-bold text-slate-900 hover:bg-slate-50 transition-colors">
+                            Start Hobby
+                        </button>
+                        <p class="mt-3 text-center text-xs text-slate-400">Maandelijks opzegbaar</p>
                     </article>
 
                     <!-- Pro Monthly (highlighted) -->
@@ -56,18 +83,17 @@
                             <span class="text-4xl font-bold text-white">€9,99</span>
                             <span class="mb-1 text-sm text-slate-400">/ maand</span>
                         </div>
-                        <p class="mb-6 text-sm text-slate-400">Maandelijks opzegbaar. Direct actief na betaling.</p>
+                        <p class="mb-6 text-sm text-slate-400">Alles, inclusief studie-data die je nergens anders vindt.</p>
                         <ul class="mb-8 space-y-3 flex-1 text-sm text-slate-300">
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong class="text-white">tot {{PRO_TIER_DAILY_LIMIT}} requests per dag</strong> per API-sleutel</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Persoonlijke API-sleutel direct na betaling</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Stripe Customer Portal - facturen &amp; opzeggen</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Alle endpoints inclusief parsing &amp; commentaar</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>E-mailondersteuning</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong class="text-white">{{PRO_TIER_DAILY_LIMIT}} requests per dag</strong></span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong class="text-white">69.000 kanttekeningen</strong> bij de OpenVertaling, ook in de originele SV-tekst van 1888</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong class="text-white">20.000 kruisverwijzingen</strong>, kopjes en hoofdstuksamenvattingen</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Commentaren: Calvijn, Matthew Henry en Dachsel</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Stripe-portal voor facturen en opzeggen</span></li>
                         </ul>
                         <button type="button" id="btnCheckoutMonthly" class="mt-auto inline-flex w-full justify-center rounded-xl bg-white px-4 py-3 text-sm font-bold text-slate-900 hover:bg-slate-100 transition-colors shadow">
                             Start Pro Maandelijks
                         </button>
-                        <!-- Stripe trust -->
                         <p class="mt-3 text-center text-xs text-slate-500">Betaling via <strong class="text-slate-400">Stripe</strong> - iDEAL, Mastercard, Visa</p>
                     </article>
 
@@ -79,12 +105,11 @@
                             <span class="mb-1 text-sm text-slate-500">/ jaar</span>
                         </div>
                         <p class="mb-1 text-sm text-emerald-600 font-medium">Twee maanden gratis t.o.v. maandprijs</p>
-                        <p class="mb-6 text-sm text-slate-500">Ideaal voor teams en langlopende productie-apps.</p>
+                        <p class="mb-6 text-sm text-slate-500">Voor langlopende productie-apps.</p>
                         <ul class="mb-8 space-y-3 flex-1 text-sm text-slate-700">
                             <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Alles uit Pro Maandelijks</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong>tot {{PRO_TIER_DAILY_LIMIT}} requests per dag</strong> per API-sleutel</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong>{{PRO_TIER_DAILY_LIMIT}} requests per dag</strong></span></li>
                             <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Eén jaarlijkse factuur</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Stabiele kosten voor het hele jaar</span></li>
                         </ul>
                         <button type="button" id="btnCheckoutYearly" class="mt-auto inline-flex w-full justify-center rounded-xl border border-slate-900 bg-white px-4 py-3 text-sm font-bold text-slate-900 hover:bg-slate-50 transition-colors">
                             Start Pro Jaarlijks

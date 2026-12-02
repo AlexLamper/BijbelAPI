@@ -4,9 +4,73 @@ function showEl(id, show) {
     el.classList.toggle('hidden', !show);
 }
 
-function showProSubscribeCards(show) {
+function showProSubscribeCards(show, keepHobby) {
     showEl('proSubscribeMonthlyCard', show);
     showEl('proSubscribeYearlyCard', show);
+    if (!window.__hobbyUnavailable) showEl('hobbySubscribeCard', keepHobby === undefined ? show : keepHobby);
+}
+
+function planLabel(plan) {
+    if (plan === 'pro_yearly') return 'Pro Jaarlijks - €99,99 / jaar';
+    if (plan === 'hobby_monthly') return 'Hobby - €4,99 / maand';
+    return 'Pro Maandelijks - €9,99 / maand';
+}
+
+/* Hide the Hobby card when the server has no Stripe price for it yet. */
+async function loadPlanAvailability() {
+    try {
+        const res = await fetch('/billing/plans', { headers: { Accept: 'application/json' } });
+        const data = await res.json();
+        if (data && data.hobby_monthly && data.hobby_monthly.available === false) {
+            window.__hobbyUnavailable = true;
+            showEl('hobbySubscribeCard', false);
+        }
+    } catch { /* keep the card */ }
+}
+
+async function requestFreeKey(event) {
+    if (event) event.preventDefault();
+    const input = document.getElementById('freeKeyEmail');
+    const out = document.getElementById('freeKeyResult');
+    const btn = document.getElementById('btnFreeKey');
+    const email = input ? input.value.trim() : '';
+    const say = (text, isError) => {
+        if (!out) return;
+        out.textContent = text;
+        out.classList.remove('hidden');
+        out.classList.toggle('text-red-600', Boolean(isError));
+        out.classList.toggle('text-slate-600', !isError);
+    };
+    if (!email || !email.includes('@')) {
+        say('Vul een geldig e-mailadres in.', true);
+        return;
+    }
+    setButtonLoading(btn, true, 'Bezig…');
+    try {
+        const res = await fetch('/billing/free-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ email }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            say(res.status === 429 ? 'Te veel aanvragen. Probeer het over een uur opnieuw.' : stripeErrorMessage(data, res), true);
+            return;
+        }
+        if (data.api_key) {
+            say(`Je sleutel: ${data.api_key} - bewaar hem goed, hij wordt maar één keer getoond.`);
+            try {
+                localStorage.setItem(BIJBELAPI_LS_API_KEY, data.api_key);
+                localStorage.setItem(BIJBELAPI_LS_BILLING_EMAIL, email);
+            } catch { /* ignore */ }
+        } else {
+            say(data.message || 'Check je inbox voor je sleutel.');
+        }
+    } catch {
+        say('Netwerkfout. Probeer het opnieuw.', true);
+    } finally {
+        setButtonLoading(btn, false);
+    }
 }
 
 const BIJBELAPI_LS_API_KEY = 'bijbelapi_api_key';
@@ -136,6 +200,16 @@ async function refreshBillingUiFromSavedKey() {
             headers: { Accept: 'application/json', 'x-api-key': key },
         });
         const data = await res.json().catch(() => ({}));
+        if (res.ok && !data.active && data.tier === 'free') {
+            showEl('billingProActivePanel', false);
+            showEl('checkoutEmailBlock', true);
+            showProSubscribeCards(true);
+            if (hint) {
+                hint.classList.remove('hidden');
+                hint.textContent = `Gratis sleutel actief (${data.daily_request_limit || ''} requests per dag). Upgrade voor meer requests en Pro-data.`;
+            }
+            return;
+        }
         if (!res.ok || !data.active) {
             showEl('billingProActivePanel', false);
             showEl('checkoutEmailBlock', true);
@@ -156,16 +230,20 @@ async function refreshBillingUiFromSavedKey() {
             const em = data.email_masked || localStorage.getItem(BIJBELAPI_LS_BILLING_EMAIL) || '';
             detail.textContent = `Plan: ${data.plan || 'pro'}. Status: ${data.status || 'active'}.${em ? ` Account: ${em}.` : ''}`;
         }
+        const isHobby = data.tier === 'hobby';
+        const title = document.getElementById('billingProActiveTitle');
+        if (title) title.textContent = isHobby ? 'Je hebt een actief Hobby-abonnement' : 'Je hebt een actief Pro-abonnement';
         showEl('billingProActivePanel', true);
-        showEl('checkoutEmailBlock', false);
-        showProSubscribeCards(false);
-        showEl('proFairUseFootnote', false);
+        showEl('checkoutEmailBlock', isHobby);
+        // Hobby users still see the Pro cards (upgrade path), not the Hobby card.
+        showProSubscribeCards(isHobby, false);
+        showEl('proFairUseFootnote', isHobby);
         const pem = localStorage.getItem(BIJBELAPI_LS_BILLING_EMAIL);
         const portalEmail = document.getElementById('portalEmail');
         if (portalEmail && pem && !portalEmail.value) portalEmail.value = pem;
         if (hint) {
             hint.classList.remove('hidden');
-            hint.textContent = 'Pro actief voor opgeslagen sleutel.';
+            hint.textContent = isHobby ? 'Hobby actief voor opgeslagen sleutel.' : 'Pro actief voor opgeslagen sleutel.';
         }
     } catch {
         if (hint) {
@@ -223,9 +301,7 @@ function openCheckoutModal(plan) {
     if (!modal) { startStripeCheckout(_modalCurrentPlan, null); return; }
     const planLabel = document.getElementById('modalPlanLabel');
     if (planLabel) {
-        planLabel.textContent = _modalCurrentPlan === 'pro_yearly'
-            ? 'Pro Jaarlijks — €99,99 / jaar'
-            : 'Pro Maandelijks - €9,99 / maand';
+        planLabel.textContent = window.planLabel ? window.planLabel(_modalCurrentPlan) : _modalCurrentPlan;
     }
     const emailInput = document.getElementById('modalCheckoutEmail');
     if (emailInput) {
@@ -260,6 +336,7 @@ function closePortalModal() {
     if (modal && modal.open) modal.close();
 }
 
+window.planLabel = planLabel;
 window.openCheckoutModal = openCheckoutModal;
 window.closeCheckoutModal = closeCheckoutModal;
 window.openPortalModal = openPortalModal;
@@ -298,9 +375,9 @@ async function startStripeCheckout(plan, emailArg) {
     }
     const btn = modalOpen
         ? document.getElementById('btnModalPay')
-        : (plan === 'pro_yearly'
-            ? document.getElementById('btnCheckoutYearly')
-            : document.getElementById('btnCheckoutMonthly'));
+        : document.getElementById(
+            plan === 'pro_yearly' ? 'btnCheckoutYearly' : (plan === 'hobby_monthly' ? 'btnCheckoutHobby' : 'btnCheckoutMonthly'),
+        );
     setButtonLoading(btn, true, 'Bezig…');
     try {
         billingDebugLog('sending POST /billing/checkout-session');
@@ -415,6 +492,11 @@ function initBillingAndBanners() {
     const portalBtn = document.getElementById('btnPortal');
 
     if (monthlyBtn) monthlyBtn.addEventListener('click', () => openCheckoutModal('pro_monthly'));
+    const hobbyBtn = document.getElementById('btnCheckoutHobby');
+    if (hobbyBtn) hobbyBtn.addEventListener('click', () => openCheckoutModal('hobby_monthly'));
+    const freeKeyForm = document.getElementById('freeKeyForm');
+    if (freeKeyForm) freeKeyForm.addEventListener('submit', requestFreeKey);
+    loadPlanAvailability();
     if (yearlyBtn) yearlyBtn.addEventListener('click', () => openCheckoutModal('pro_yearly'));
     if (portalBtn) portalBtn.addEventListener('click', openPortalModal);
     billingDebugLog(`billing buttons found monthly=${Boolean(monthlyBtn)} yearly=${Boolean(yearlyBtn)} portal=${Boolean(portalBtn)}`);
