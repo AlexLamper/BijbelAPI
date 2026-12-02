@@ -7,7 +7,7 @@
                     <p class="mb-3 text-sm font-semibold uppercase tracking-widest text-blue-600">Eenvoudige pricing</p>
                     <h2 class="mb-3 text-3xl font-bold tracking-tight text-slate-900">Start gratis, groei mee</h2>
                     <p class="mx-auto max-w-xl text-base leading-relaxed text-slate-500">
-                        Vraag een gratis sleutel aan om te bouwen. Gaat je app live, kies dan Hobby. Wil je kanttekeningen, kruisverwijzingen en commentaren in je app, dan is er Pro.
+                        Probeer de API gratis, zonder sleutel. Gaat je app live, kies dan Hobby. Wil je kanttekeningen, kruisverwijzingen en commentaren in je app, dan is er Pro.
                     </p>
                 </div>
 
@@ -28,30 +28,24 @@
 
                 <!-- Pricing cards -->
                 <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 fade-in-section">
-                    <!-- Free (key by e-mail) -->
-                    <article id="freeKeyCard" class="flex flex-col rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+                    <!-- Free (no key) -->
+                    <article id="freePlanCard" class="flex flex-col rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
                         <p class="mb-1 text-xs font-semibold uppercase tracking-widest text-slate-500">Gratis</p>
                         <div class="mb-1 flex items-end gap-1">
                             <span class="text-4xl font-bold text-slate-900">€0</span>
                             <span class="mb-1 text-sm text-slate-500">/ maand</span>
                         </div>
-                        <p class="mb-6 text-sm text-slate-500">Voor bouwen en testen.</p>
+                        <p class="mb-6 text-sm text-slate-500">Om te proberen en te testen.</p>
                         <ul class="mb-6 space-y-3 flex-1 text-sm text-slate-700">
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong>{{FREE_KEY_DAILY_LIMIT}} requests per dag</strong> met gratis sleutel</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span><strong>{{ANON_DAILY_LIMIT}} requests per dag</strong> per IP-adres</span></li>
                             <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Alle vertalingen, zoeken, parsing en dagtekst</span></li>
-                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Zonder sleutel: {{ANON_DAILY_LIMIT}} per dag per IP om te proberen</span></li>
+                            <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Geen sleutel of account nodig</span></li>
                             <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg><span class="text-slate-400">Zoeken max. 100 resultaten</span></li>
                             <li class="flex items-start gap-2"><svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-slate-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg><span class="text-slate-400">Geen commentaren of kanttekeningen</span></li>
                         </ul>
-                        <form id="freeKeyForm" class="mt-auto space-y-2" novalidate>
-                            <label for="freeKeyEmail" class="sr-only">E-mailadres</label>
-                            <input type="email" id="freeKeyEmail" name="email" required autocomplete="email" placeholder="jij@voorbeeld.nl"
-                                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600">
-                            <button type="submit" id="btnFreeKey" class="inline-flex w-full justify-center rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors">
-                                Gratis sleutel aanvragen
-                            </button>
-                            <p id="freeKeyResult" class="hidden text-xs leading-relaxed text-slate-600 break-all" role="status" aria-live="polite"></p>
-                        </form>
+                        <a href="#api" class="mt-auto inline-flex w-full justify-center rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors">
+                            Direct proberen, geen sleutel nodig
+                        </a>
                     </article>
 
                     <!-- Hobby -->

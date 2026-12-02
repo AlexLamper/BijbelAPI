@@ -50,14 +50,13 @@ De **publieke BijbelAPI** staat in:
 
 | Plan | Prijs | Requests per dag | Extra |
 | --- | --- | --- | --- |
-| Anoniem (geen sleutel) | gratis | 25 per IP | om te proberen |
-| Gratis sleutel (`POST /billing/free-key`) | gratis | 500 | zoeken max. 100 resultaten |
+| Gratis (geen sleutel nodig) | gratis | 25 per IP | zoeken max. 100 resultaten |
 | Hobby | €4,99 / maand | 10.000 | volledige zoekresultaten |
 | Pro | €9,99 / maand of €99,99 / jaar | 100.000 | `/api/commentary` en `/api/study` |
 
 Stuur de sleutel mee in de header `x-api-key`. Elke response bevat `X-Plan`, `X-RateLimit-Limit`, `X-RateLimit-Remaining` en `X-RateLimit-Reset` (seconden tot middernacht, Amsterdamse tijd). `/api/search` geeft `X-Total-Count`. Dagtellers staan in MongoDB (`usage_daily`, met TTL), dus ze overleven een deploy.
 
-Gratis sleutels: met `RESEND_API_KEY` ingesteld gaat de sleutel alleen per mail (het adres is dan gecontroleerd); zonder wordt een nieuwe sleutel direct getoond. Een bestaande sleutel wordt nooit in de response teruggegeven.
+Een sleutel zonder actief abonnement (bijv. na opzeggen) valt terug op het gratis plan. Hobby-klanten krijgen bij 80% van hun daglimiet een mail (via Resend, als `RESEND_API_KEY` is ingesteld).
 
 ## Slim verwijzingen parsen
 

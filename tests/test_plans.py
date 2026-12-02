@@ -1,6 +1,6 @@
 """
 Plans and quotas: anonymous / free key / hobby / pro, premium endpoints,
-search cap and the free-key signup. Uses mongomock instead of a real MongoDB.
+search cap. Uses mongomock instead of a real MongoDB.
 
 Run from the repo root:  python -m unittest tests.test_plans -v
 (needs `pip install mongomock`; the study/search checks need the Bible data
@@ -25,7 +25,6 @@ os.environ["BILLING_ENFORCED"] = "true"
 os.environ["MONGODB_URI"] = "mongodb://mock"
 os.environ["SKIP_PRIVATE_DATA_SYNC"] = "1"
 os.environ["ANON_DAILY_LIMIT"] = "3"
-os.environ["FREE_KEY_DAILY_LIMIT"] = "5"
 os.environ.pop("RESEND_API_KEY", None)
 os.environ.setdefault("INTERNAL_API_KEYS", "internal-test-key")
 
@@ -41,7 +40,7 @@ class Plans(unittest.TestCase):
         billing_mongo._client = cls.client_mongo
         billing_mongo.get_mongo_client = lambda: cls.client_mongo
         tiers.DAILY_LIMITS[tiers.PLAN_ANON] = 3
-        tiers.DAILY_LIMITS[tiers.PLAN_FREE] = 5
+        tiers.DAILY_LIMITS[tiers.PLAN_FREE] = 3
 
         import main
         from fastapi.testclient import TestClient
@@ -80,7 +79,7 @@ class Plans(unittest.TestCase):
             self.assertEqual(r.headers["X-Plan"], "anon")
         r = self.c.get("/api/books", headers=self._ip("1.1.1.1"))
         self.assertEqual(r.status_code, 429)
-        self.assertIn("gratis een API-sleutel", r.json()["message"])
+        self.assertIn("Hobby of Pro", r.json()["message"])
         self.assertIn("Retry-After", r.headers)
         # another visitor behind the same proxy is not affected
         self.assertEqual(self.c.get("/api/books", headers=self._ip("2.2.2.2")).status_code, 200)
@@ -90,13 +89,13 @@ class Plans(unittest.TestCase):
             r = self.c.get("/api/books", headers={"True-Client-IP": "3.3.3.3", "X-Forwarded-For": f"9.9.9.{i}"})
         self.assertEqual(r.status_code, 429)
 
-    def test_free_key_quota_and_remaining_header(self):
+    def test_key_without_subscription_gets_free_quota(self):
         key = self._key("a@example.com")
         r = self.c.get("/api/books", headers={"x-api-key": key})
         self.assertEqual(r.headers["X-Plan"], "free")
-        self.assertEqual(r.headers["X-RateLimit-Limit"], "5")
-        self.assertEqual(r.headers["X-RateLimit-Remaining"], "4")
-        for _ in range(4):
+        self.assertEqual(r.headers["X-RateLimit-Limit"], "3")
+        self.assertEqual(r.headers["X-RateLimit-Remaining"], "2")
+        for _ in range(2):
             self.c.get("/api/books", headers={"x-api-key": key})
         self.assertEqual(self.c.get("/api/books", headers={"x-api-key": key}).status_code, 429)
 
@@ -121,21 +120,9 @@ class Plans(unittest.TestCase):
         r = self.c.get("/api/books", headers={"x-api-key": key})
         self.assertEqual(r.headers["X-Plan"], "free")
 
-    def test_free_key_signup_without_email_provider(self):
-        r = self.c.post("/billing/free-key", json={"email": "New@Example.com"}, headers=self._ip("4.4.4.4"))
-        self.assertEqual(r.status_code, 200, r.text)
-        body = r.json()
-        self.assertFalse(body["sent"])
-        r2 = self.c.get("/api/books", headers={"x-api-key": body["api_key"]})
-        self.assertEqual(r2.headers["X-Plan"], "free")
-        # an existing address never gets its key back in the response
-        r3 = self.c.post("/billing/free-key", json={"email": "new@example.com"}, headers=self._ip("4.4.4.5"))
-        self.assertEqual(r3.status_code, 409)
-        self.assertNotIn(body["api_key"], r3.text)
-
-    def test_free_key_signup_rejects_bad_email(self):
-        r = self.c.post("/billing/free-key", json={"email": "geen-mail"}, headers=self._ip("5.5.5.5"))
-        self.assertEqual(r.status_code, 422)
+    def test_free_key_signup_is_gone(self):
+        r = self.c.post("/billing/free-key", json={"email": "a@example.com"}, headers=self._ip("4.4.4.4"))
+        self.assertIn(r.status_code, (404, 405))
 
     def test_search_capped_without_paid_plan(self):
         if "sv" not in self.main.all_versions:

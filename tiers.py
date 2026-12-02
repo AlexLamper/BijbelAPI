@@ -2,8 +2,9 @@
 Plans, daily quotas and usage counters for BijbelAPI.
 
 Plans (cheapest first):
-- anon   no API key. Small daily quota per client IP, meant for trying the API.
-- free   free API key, requested with an e-mail address on bijbelapi.com.
+- anon   free plan, no API key: small daily quota per client IP.
+- free   same free quota for an API key without an active subscription
+         (e.g. after cancelling), counted per key.
 - hobby  paid (STRIPE_PRICE_ID_HOBBY_MONTHLY). More requests, no premium data.
 - pro    paid (pro_monthly / pro_yearly). Highest quota plus the premium
          endpoints (commentaries and the OpenVertaling study layer).
@@ -44,10 +45,11 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-# FREE_TIER_DAILY_LIMIT was the old name of the anonymous quota; still honoured.
+# One free plan. FREE_TIER_DAILY_LIMIT was the old name; still honoured.
+FREE_DAILY_LIMIT = _env_int("ANON_DAILY_LIMIT", _env_int("FREE_TIER_DAILY_LIMIT", 25))
 DAILY_LIMITS: dict[str, int] = {
-    PLAN_ANON: _env_int("ANON_DAILY_LIMIT", _env_int("FREE_TIER_DAILY_LIMIT", 25)),
-    PLAN_FREE: _env_int("FREE_KEY_DAILY_LIMIT", 500),
+    PLAN_ANON: FREE_DAILY_LIMIT,
+    PLAN_FREE: FREE_DAILY_LIMIT,
     PLAN_HOBBY: _env_int("HOBBY_DAILY_LIMIT", 10000),
     PLAN_PRO: _env_int("PRO_TIER_DAILY_LIMIT", 100000),
 }
@@ -55,7 +57,7 @@ DAILY_LIMITS: dict[str, int] = {
 # Multiplier on the per-route per-minute limits.
 MINUTE_MULTIPLIER: dict[str, int] = {
     PLAN_ANON: 1,
-    PLAN_FREE: 2,
+    PLAN_FREE: 1,
     PLAN_HOBBY: 10,
     PLAN_PRO: max(2, _env_int("PRO_MINUTE_LIMIT_MULTIPLIER", 30)),
 }
@@ -64,7 +66,7 @@ MINUTE_MULTIPLIER: dict[str, int] = {
 UNPAID_SEARCH_CAP = _env_int("UNPAID_SEARCH_CAP", 100)
 
 PLAN_LABELS = {
-    PLAN_ANON: "anoniem",
+    PLAN_ANON: "Gratis",
     PLAN_FREE: "Gratis",
     PLAN_HOBBY: "Hobby",
     PLAN_PRO: "Pro",
@@ -243,10 +245,10 @@ def send_email(to: str, subject: str, text: str, *, background: bool = True) -> 
 
 
 def maybe_send_quota_warning(db, key_info: dict, count: int, limit: int, base_url: str) -> None:
-    """Once per key per day, mail the owner when 80% of the daily quota is used."""
+    """Once per key per day, mail a Hobby customer when 80% of the daily quota is used."""
     plan = key_info.get("plan")
     email = key_info.get("email")
-    if plan not in {PLAN_FREE, PLAN_HOBBY} or not email or not email_configured() or db is None:
+    if plan != PLAN_HOBBY or not email or not email_configured() or db is None:
         return
     threshold = max(1, int(limit * 0.8))
     if count != threshold:
@@ -256,7 +258,7 @@ def maybe_send_quota_warning(db, key_info: dict, count: int, limit: int, base_ur
         db.usage_notices.insert_one({"_id": notice_id, "expires_at": datetime.utcnow() + timedelta(days=3)})
     except Exception:
         return  # already sent today (duplicate key) or db error
-    nxt = "Hobby (10.000 requests per dag)" if plan == PLAN_FREE else "Pro (100.000 requests per dag, plus commentaren en kanttekeningen)"
+    nxt = "Pro (100.000 requests per dag, plus commentaren en kanttekeningen)"
     send_email(
         email,
         "Je hebt 80% van je BijbelAPI-limiet van vandaag gebruikt",

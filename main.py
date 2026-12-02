@@ -193,7 +193,6 @@ def _inject_canonical_html(relative_path: str) -> HTMLResponse:
         return f"{n:,}".replace(",", ".")
     html = html.replace("{{FREE_TIER_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_ANON]))
     html = html.replace("{{ANON_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_ANON]))
-    html = html.replace("{{FREE_KEY_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_FREE]))
     html = html.replace("{{HOBBY_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_HOBBY]))
     html = html.replace("{{PRO_TIER_DAILY_LIMIT}}", _fmt(tiers.DAILY_LIMITS[tiers.PLAN_PRO]))
     return HTMLResponse(content=html, media_type="text/html; charset=utf-8")
@@ -1351,9 +1350,7 @@ def _lookup_key(key: str) -> dict:
 
 def _upgrade_hint(plan: str) -> str:
     base = public_base_url().rstrip("/")
-    if plan == tiers.PLAN_ANON:
-        return f"Vraag gratis een API-sleutel aan op {base}/#pricing voor {tiers.DAILY_LIMITS[tiers.PLAN_FREE]} requests per dag."
-    if plan == tiers.PLAN_FREE:
+    if plan in (tiers.PLAN_ANON, tiers.PLAN_FREE):
         return f"Upgrade naar Hobby of Pro op {base}/#pricing voor meer requests."
     if plan == tiers.PLAN_HOBBY:
         return f"Upgrade naar Pro op {base}/#pricing voor {tiers.DAILY_LIMITS[tiers.PLAN_PRO]:,} requests per dag.".replace(",", ".")
@@ -1730,15 +1727,7 @@ def billing_plans(request: Request):
             "daily_request_limit": L[tiers.PLAN_ANON],
             "requires_api_key": False,
             "premium": False,
-            "description": "Zonder sleutel, per IP-adres. Om de API te proberen.",
-        },
-        "free": {
-            "price_monthly": 0,
-            "daily_request_limit": L[tiers.PLAN_FREE],
-            "requires_api_key": True,
-            "premium": False,
-            "signup": "/billing/free-key",
-            "key_by_email": tiers.email_configured(),
+            "description": "Gratis, zonder sleutel, per IP-adres.",
         },
         "hobby_monthly": {
             "price_monthly": 4.99,
@@ -1764,77 +1753,6 @@ def billing_plans(request: Request):
         "premium_endpoints": ["/api/commentary", "/api/study"],
         "unpaid_search_cap": tiers.UNPAID_SEARCH_CAP,
         "billing_enforced": BILLING_ENFORCED,
-    }
-
-
-class FreeKeyRequest(BaseModel):
-    email: str
-
-
-_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[a-z]{2,24}$", re.IGNORECASE)
-
-
-@app.post("/billing/free-key", include_in_schema=False)
-@limiter.limit("3/hour")
-def create_free_key(request: Request, payload: FreeKeyRequest):
-    """
-    Free API key for an e-mail address. With RESEND_API_KEY set the key is
-    only sent by e-mail (so the address is verified and nobody can fetch
-    someone else's key). Without e-mail configured a new key is returned
-    directly; an existing key is never returned in the response.
-    """
-    email = payload.email.strip().lower()
-    if not _EMAIL_RE.match(email):
-        raise HTTPException(status_code=422, detail="Vul een geldig e-mailadres in")
-    _require_mongo_configured()
-    billing_db.ensure_billing_indexes()
-    db = billing_db.get_billing_db()
-    existing = billing_db.mongo_find_api_key_by_email(db, email)
-    if existing is None:
-        # Stripe checkouts store the address as typed; match case-insensitively too.
-        existing = db.api_keys.find_one({"user_email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}})
-    base = public_base_url().rstrip("/")
-    limit = tiers.DAILY_LIMITS[tiers.PLAN_FREE]
-
-    def _mail(key_value: str, is_new: bool) -> bool:
-        intro = "Hier is je gratis BijbelAPI-sleutel." if is_new else "Je vroeg je BijbelAPI-sleutel opnieuw op."
-        return tiers.send_email(
-            email,
-            "Je BijbelAPI-sleutel",
-            (
-                f"Hoi,\n\n{intro}\n\n    {key_value}\n\n"
-                f"Stuur hem mee in de header x-api-key. Het gratis plan geeft je {limit} requests per dag.\n"
-                f"Voorbeeld:\n    curl -H \"x-api-key: {key_value}\" \"{base}/api/verse?book=Johannes&chapter=3&verse=16\"\n\n"
-                f"Meer nodig, of commentaren en kanttekeningen? Zie {base}/#pricing\n\nGroet,\nBijbelAPI"
-            ),
-            background=False,
-        )
-
-    if existing is not None:
-        if tiers.email_configured() and _mail(existing["api_key"], False):
-            return {"sent": True, "message": "Er bestaat al een sleutel voor dit adres. We hebben hem opnieuw naar je gemaild."}
-        raise HTTPException(
-            status_code=409,
-            detail="Voor dit e-mailadres bestaat al een sleutel. Kijk in je eerdere mail of neem contact op via info@bijbelquiz.com.",
-        )
-
-    key_value = str(uuid.uuid4())
-    try:
-        doc = billing_db.mongo_insert_api_key(db, email, key_value, True)
-    except Exception:
-        raise HTTPException(status_code=409, detail="Voor dit e-mailadres bestaat al een sleutel.")
-    db.api_keys.update_one({"_id": doc["_id"]}, {"$set": {"source": "free_signup", "signup_ip": tiers.client_ip(request)}})
-    billing_trace("free_key:aangemaakt", email=_mask_email_for_log(email))
-    if tiers.email_configured():
-        if _mail(key_value, True):
-            return {"sent": True, "message": f"Je sleutel is verstuurd naar {_mask_email_public(email)}."}
-        logging.warning("free-key: e-mail versturen mislukt, sleutel direct getoond")
-    return {
-        "sent": False,
-        "api_key": key_value,
-        "plan": "free",
-        "daily_request_limit": limit,
-        "message": "Bewaar deze sleutel goed: hij wordt maar één keer getoond.",
     }
 
 

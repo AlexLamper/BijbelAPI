@@ -28,50 +28,6 @@ async function loadPlanAvailability() {
     } catch { /* keep the card */ }
 }
 
-async function requestFreeKey(event) {
-    if (event) event.preventDefault();
-    const input = document.getElementById('freeKeyEmail');
-    const out = document.getElementById('freeKeyResult');
-    const btn = document.getElementById('btnFreeKey');
-    const email = input ? input.value.trim() : '';
-    const say = (text, isError) => {
-        if (!out) return;
-        out.textContent = text;
-        out.classList.remove('hidden');
-        out.classList.toggle('text-red-600', Boolean(isError));
-        out.classList.toggle('text-slate-600', !isError);
-    };
-    if (!email || !email.includes('@')) {
-        say('Vul een geldig e-mailadres in.', true);
-        return;
-    }
-    setButtonLoading(btn, true, 'Bezig…');
-    try {
-        const res = await fetch('/billing/free-key', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ email }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            say(res.status === 429 ? 'Te veel aanvragen. Probeer het over een uur opnieuw.' : stripeErrorMessage(data, res), true);
-            return;
-        }
-        if (data.api_key) {
-            say(`Je sleutel: ${data.api_key} - bewaar hem goed, hij wordt maar één keer getoond.`);
-            try {
-                localStorage.setItem(BIJBELAPI_LS_API_KEY, data.api_key);
-                localStorage.setItem(BIJBELAPI_LS_BILLING_EMAIL, email);
-            } catch { /* ignore */ }
-        } else {
-            say(data.message || 'Check je inbox voor je sleutel.');
-        }
-    } catch {
-        say('Netwerkfout. Probeer het opnieuw.', true);
-    } finally {
-        setButtonLoading(btn, false);
-    }
-}
 
 const BIJBELAPI_LS_API_KEY = 'bijbelapi_api_key';
 const BIJBELAPI_LS_BILLING_EMAIL = 'bijbelapi_billing_email';
@@ -206,7 +162,7 @@ async function refreshBillingUiFromSavedKey() {
             showProSubscribeCards(true);
             if (hint) {
                 hint.classList.remove('hidden');
-                hint.textContent = `Gratis sleutel actief (${data.daily_request_limit || ''} requests per dag). Upgrade voor meer requests en Pro-data.`;
+                hint.textContent = 'Geen actief abonnement voor deze sleutel: je valt onder het gratis plan. Upgrade voor meer requests en Pro-data.';
             }
             return;
         }
@@ -494,8 +450,6 @@ function initBillingAndBanners() {
     if (monthlyBtn) monthlyBtn.addEventListener('click', () => openCheckoutModal('pro_monthly'));
     const hobbyBtn = document.getElementById('btnCheckoutHobby');
     if (hobbyBtn) hobbyBtn.addEventListener('click', () => openCheckoutModal('hobby_monthly'));
-    const freeKeyForm = document.getElementById('freeKeyForm');
-    if (freeKeyForm) freeKeyForm.addEventListener('submit', requestFreeKey);
     loadPlanAvailability();
     if (yearlyBtn) yearlyBtn.addEventListener('click', () => openCheckoutModal('pro_yearly'));
     if (portalBtn) portalBtn.addEventListener('click', openPortalModal);
