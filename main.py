@@ -324,6 +324,42 @@ FOLDER_COMMENTARIES = {
     },
 }
 
+# Vaste metadata per vertaling: wint van wat er in het databestand staat, zodat de
+# API (en de site, die op lang == "nl" filtert) niet afhangt van rommelige bronmetadata.
+# De sv-bron (Unbound Bible) heeft bijv. lang "Dutch", shortname "Stve", lege year en HTML.
+TRANSLATION_META_OVERRIDES: dict[str, dict] = {
+    "sv": {
+        "name": "Statenvertaling",
+        "shortname": "sv",
+        "module": "sv",
+        "lang": "nl",
+        "year": 1637,
+        "description": "De Statenvertaling uit 1637, vertaald in opdracht van de Staten-Generaal "
+                       "na de Synode van Dordrecht (1618-1619). Publiek domein.",
+    },
+}
+
+LANGUAGE_NAME_TO_CODE = {
+    "dutch": "nl", "nederlands": "nl", "nld": "nl", "dut": "nl",
+    "english": "en", "eng": "en",
+    "german": "de", "deutsch": "de", "deu": "de", "ger": "de",
+    "french": "fr", "francais": "fr", "fra": "fr", "fre": "fr",
+    "spanish": "es", "espanol": "es", "spa": "es",
+    "portuguese": "pt", "portugues": "pt", "por": "pt",
+}
+
+
+def _normalize_translation_meta(key: str, meta: dict | None) -> dict:
+    """Kopie van de metadata met genormaliseerde taalcode en vaste overrides."""
+    out = dict(meta or {})
+    lang = str(out.get("lang") or "").strip()
+    if lang and len(lang) != 2:
+        short = str(out.get("lang_short") or "").strip().lower()
+        out["lang"] = short if len(short) == 2 else LANGUAGE_NAME_TO_CODE.get(lang.lower(), lang)
+    out.update(TRANSLATION_META_OVERRIDES.get(key, {}))
+    return out
+
+
 COMMENTARY_META_OVERRIDES: dict[str, dict] = {
     "matthew_henry_nl": {
         "name": "Matthew Henry Commentaar (NL)",
@@ -558,7 +594,7 @@ def load_all_versions():
                     if raw_data.get("name") or raw_data.get("id"):
                         meta_out["lang"] = "nl"
             versions[canonical_name] = {
-                "meta": meta_out,
+                "meta": _normalize_translation_meta(canonical_name, meta_out),
                 "data": structured_data
             }
     folder_based_keys = {info["key"] for info in FOLDER_TRANSLATIONS.values()}

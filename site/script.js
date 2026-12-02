@@ -677,7 +677,7 @@ function versionsDisplayTitle(key, apiName, fallbackKey) {
 
 function versionsDisplayDescription(key, apiDescription) {
     const k = String(key || '').toLowerCase();
-    if (k === 'sv') return 'De Nederlandse Statenvertaling';
+    if (k === 'sv') return 'De Statenvertaling uit 1637, publiek domein';
     if (k === 'hs1917') return 'De Heilige Schrift 1917, Rooms-Katholieke bijbelvertaling';
     if (k === 'canisius') return 'De Canisiusbijbel, Rooms-Katholieke vertaling uit 1939';
     if (k === 'ov') return 'Hedendaags Nederlands in de lijn van de Statenvertaling, inclusief apocriefe boeken (CC0)';
