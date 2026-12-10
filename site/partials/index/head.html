@@ -10,7 +10,7 @@
     <!-- Runtime Tailwind (different method: no local build dependency) -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Keep compiled CSS as fallback + cache bust -->
-    <link rel="stylesheet" href="/site/tw.css?v=20261210-1">
+    <link rel="stylesheet" href="/site/tw.css?v=20261210-2">
 
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="BijbelAPI">
@@ -42,7 +42,8 @@
       "@id": "{{CANONICAL_ORIGIN}}/#organization",
       "name": "BijbelAPI",
       "url": "{{CANONICAL_ORIGIN}}/",
-      "sameAs": ["https://github.com/AlexLamper/BijbelAPI"]
+      "sameAs": ["https://github.com/AlexLamper/BijbelAPI"],
+      "parentOrganization": { "@type": "Organization", "name": "AL Design", "url": "https://www.aldesign.nl" }
     },
     {
       "@type": "SoftwareApplication",
