@@ -138,6 +138,28 @@ class Plans(unittest.TestCase):
         finally:
             self.tiers.DAILY_LIMITS[self.tiers.PLAN_ANON] = 3
 
+    def test_belijdenissen_and_psalmen_are_free_plan(self):
+        # Public-domain texts: open to the free plan like the Bible text, but
+        # counted against the same daily quota (one counter for all URLs).
+        from tests.test_bronnen import _fixture_dir
+        import bronnen
+
+        saved = (self.main.ALL_BELIJDENISSEN, self.main.ALL_PSALMEN)
+        d = _fixture_dir()
+        self.main.ALL_BELIJDENISSEN = bronnen.load_belijdenissen([d])
+        self.main.ALL_PSALMEN = bronnen.load_psalmen([d])
+        try:
+            ip = self._ip("8.8.8.8")
+            for url in ("/api/psalmen/1773/23", "/api/belijdenissen/tc/vraag/1", "/api/psalmen/1773/gezangen/1"):
+                r = self.c.get(url, headers=ip)
+                self.assertEqual(r.status_code, 200, url)
+                self.assertEqual(r.headers["X-Plan"], "anon")
+            self.assertEqual(self.c.get("/api/psalmen/1773/24", headers=ip).status_code, 429)
+            hobby = self._key("b@example.com", "hobby_monthly")
+            self.assertEqual(self.c.get("/api/belijdenissen/tc", headers={"x-api-key": hobby}).status_code, 200)
+        finally:
+            self.main.ALL_BELIJDENISSEN, self.main.ALL_PSALMEN = saved
+
     def test_study_endpoint(self):
         if "ov" not in self.main.STUDY_INDEX:
             self.skipTest("OpenVertaling study data not present")

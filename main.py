@@ -1,5 +1,6 @@
 # main.py
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi import Security, Depends
@@ -7,6 +8,7 @@ from fastapi.security import APIKeyHeader
 from bson import ObjectId
 
 import billing_mongo as billing_db
+import bronnen
 import tiers
 import json
 import os
@@ -215,7 +217,20 @@ FREE_ROUTE_LIMITS_PER_MINUTE: dict[str, int] = {
     "/api/parse/reference": 20,
     "/api/parse/references": 10,
     "/api/commentaries": 10,
+    "/api/belijdenissen/*": 30,
+    "/api/psalmen/*": 30,
 }
+
+
+def _quota_path(path: str) -> str:
+    """One per-minute counter per endpoint family, not per URL (so varying the
+    path parameters does not reset the limit)."""
+    if path.startswith("/api/parse/reference/"):
+        return "/api/parse/reference"
+    for prefix in ("/api/belijdenissen/", "/api/psalmen/"):
+        if path.startswith(prefix):
+            return prefix + "*"
+    return path
 
 # CORS settings
 app.add_middleware(
@@ -1246,6 +1261,230 @@ def get_study(
         out["verses"] = [_verse_entry(v) for v in numbers]
     return out
 
+# --- BELIJDENISGESCHRIFTEN, FORMULIEREN EN PSALMBERIJMING ---
+# Public-domain texts printed with / around the Statenvertaling (data in
+# <data>/belijdenissen/ and <data>/psalmen/, see bronnen.py). Free plan, like
+# the Bible text: counted against the daily quota, not a Pro feature.
+ALL_BELIJDENISSEN = bronnen.load_belijdenissen(_bible_data_candidate_dirs())
+ALL_PSALMEN = bronnen.load_psalmen(_bible_data_candidate_dirs())
+
+
+def _get_belijdenis(id: str) -> dict:
+    doc_id = bronnen.resolve_document(ALL_BELIJDENISSEN, id)
+    if not doc_id:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Belijdenis/document '{id}' niet gevonden. Beschikbaar: {', '.join(sorted(ALL_BELIJDENISSEN)) or 'geen'}.",
+        )
+    return ALL_BELIJDENISSEN[doc_id]
+
+
+def _get_berijming(berijming: str) -> tuple[str, dict]:
+    key = bronnen.resolve_berijming(ALL_PSALMEN, berijming)
+    if not key:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Berijming '{berijming}' niet gevonden. Beschikbaar: {', '.join(sorted(ALL_PSALMEN)) or 'geen'}.",
+        )
+    return key, ALL_PSALMEN[key]
+
+
+def _verse_selection(verzen: Optional[str]) -> Optional[list[int]]:
+    if verzen is None:
+        return None
+    try:
+        return bronnen.parse_verse_list(verzen)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Ongeldige verzen: gebruik bijv. '1,5' of '2-4'.")
+
+
+@app.get("/api/belijdenissen")
+@limiter.limit("10/minute")
+def list_belijdenissen(request: Request):
+    """
+    Alle beschikbare belijdenisgeschriften, catechismussen, formulieren en
+    gebeden (publiek domein), met hun onderdelen en bronvermelding.
+
+    Ids (aliassen tussen haakjes): `apostolische-geloofsbelijdenis` (apostolicum),
+    `geloofsbelijdenis-van-nicea` (nicea), `geloofsbelijdenis-van-athanasius`
+    (athanasius), `nederlandse-geloofsbelijdenis` (ngb), `heidelbergse-catechismus`
+    (hc), `dordtse-leerregels` (dl), `kort-begrip`, `liturgische-formulieren`,
+    `christelijke-gebeden`, `ziekentroost`.
+    """
+    return [bronnen.document_summary(d) for d in ALL_BELIJDENISSEN.values()]
+
+
+@app.get("/api/belijdenissen/{id}")
+def get_belijdenis(
+    request: Request,
+    id: str = PathParam(..., description="Id of alias, bijv. `heidelbergse-catechismus` of `hc`"),
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """
+    Een heel document: metadata, bron (uitgave, URL, verantwoording),
+    rechten, verificatie en alle onderdelen (`sections`). Elk onderdeel heeft
+    `blocks` van het type `heading`, `paragraph` (`text`, soms `number`) of
+    `qa` (`number`, `question`, `answer`, `refs` met bewijsteksten).
+    """
+    ensure_paid_access(request, x_api_key)
+    return _get_belijdenis(id)
+
+
+@app.get("/api/belijdenissen/{id}/vraag/{nummer}")
+def get_belijdenis_vraag(
+    request: Request,
+    id: str = PathParam(..., description="Catechismus: `heidelbergse-catechismus` (hc) of `kort-begrip`"),
+    nummer: int = PathParam(..., ge=1, description="Vraagnummer, bijv. 1 (HC: 1-129)"),
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """Eén vraag met antwoord (en bewijsteksten) uit een catechismus, met de zondag/het deel waarin ze staat."""
+    ensure_paid_access(request, x_api_key)
+    d = _get_belijdenis(id)
+    if not bronnen.has_questions(d):
+        raise HTTPException(status_code=404, detail=f"'{d['id']}' bestaat niet uit vragen en antwoorden.")
+    found = bronnen.find_question(d, nummer)
+    if not found:
+        raise HTTPException(status_code=404, detail="Vraag niet gevonden")
+    section, block = found
+    return {
+        "id": d["id"],
+        "name": d.get("name"),
+        "section": {"id": section.get("id"), "number": section.get("number"), "label": section.get("label")},
+        **block,
+    }
+
+
+@app.get("/api/belijdenissen/{id}/{onderdeel}")
+def get_belijdenis_onderdeel(
+    request: Request,
+    id: str = PathParam(..., description="Id of alias, bijv. `ngb`"),
+    onderdeel: str = PathParam(..., description="Id, nummer of label van het onderdeel, bijv. `7`, `zondag-7`, `artikel-37`, `hoofdstuk-3-4`, `doop-kinderen`"),
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """
+    Eén onderdeel: een zondag (HC), artikel (NGB), hoofdstuk (DL, met de
+    verwerping der dwalingen), deel (Kort Begrip), formulier of gebed.
+    """
+    ensure_paid_access(request, x_api_key)
+    d = _get_belijdenis(id)
+    section = bronnen.find_section(d, onderdeel)
+    if not section:
+        raise HTTPException(status_code=404, detail="Onderdeel niet gevonden")
+    return {"id": d["id"], "name": d.get("name"), "section_noun": d.get("section_noun"), "section": section}
+
+
+@app.get("/api/psalmen")
+@limiter.limit("10/minute")
+def list_psalmen(request: Request):
+    """
+    Beschikbare psalmberijmingen (publiek domein). Nu: `1773`, de
+    staatsberijming van 1773 met de twaalf Enige Gezangen, in de spelling van
+    de eerste uitgave (1774), met bron en verificatie.
+    """
+    return [bronnen.berijming_summary(k, d) for k, d in ALL_PSALMEN.items()]
+
+
+@app.get("/api/psalmen/{berijming}")
+def get_berijming(
+    request: Request,
+    berijming: str = PathParam(..., description="Berijming, bijv. `1773`"),
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """Overzicht van een berijming: bron, verificatie en per psalm/gezang het opschrift, de melodie en het aantal verzen."""
+    ensure_paid_access(request, x_api_key)
+    key, d = _get_berijming(berijming)
+    out = bronnen.berijming_summary(key, d)
+    out["source"] = d.get("source")
+    out["psalms"] = [
+        {"psalm": p["number"], "heading": p.get("heading"), "melody": p.get("melody"),
+         "verse_count": len([v for v in p["verses"] if v["verse"] != 0])}
+        for p in d.get("psalms", [])
+    ]
+    out["gezangen"] = [
+        {"gezang": g["number"], "title": g.get("title"), "melody": g.get("melody"), "notes": g.get("notes"),
+         "verse_count": len(g["verses"])}
+        for g in d.get("gezangen", [])
+    ]
+    return out
+
+
+@app.get("/api/psalmen/{berijming}/gezangen/{nummer}")
+def get_gezang(
+    request: Request,
+    berijming: str = PathParam(..., description="Berijming, bijv. `1773`"),
+    nummer: int = PathParam(..., ge=1, description="Nummer van het gezang (1-12: Tien Geboden, Lofzang van Maria, ...)"),
+    verzen: Optional[str] = Query(None, description="Alleen deze verzen, bijv. `1,3` of `2-4`"),
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """Een van de Enige Gezangen (achter de psalmen), alle verzen of een selectie."""
+    ensure_paid_access(request, x_api_key)
+    key, d = _get_berijming(berijming)
+    items = {g["number"]: g for g in d.get("gezangen", [])}
+    if nummer not in items:
+        raise HTTPException(status_code=404, detail="Gezang niet gevonden")
+    return bronnen.song_out(key, "gezang", items[nummer], _verse_selection(verzen))
+
+
+@app.get("/api/psalmen/{berijming}/gezangen/{nummer}/{vers}")
+def get_gezang_vers(
+    request: Request,
+    berijming: str = PathParam(..., description="Berijming, bijv. `1773`"),
+    nummer: int = PathParam(..., ge=1, description="Nummer van het gezang"),
+    vers: int = PathParam(..., ge=1, description="Versnummer"),
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """Eén vers van een gezang."""
+    ensure_paid_access(request, x_api_key)
+    key, d = _get_berijming(berijming)
+    items = {g["number"]: g for g in d.get("gezangen", [])}
+    if nummer not in items:
+        raise HTTPException(status_code=404, detail="Gezang niet gevonden")
+    out = bronnen.song_out(key, "gezang", items[nummer], [vers])
+    if not out["verses"]:
+        raise HTTPException(status_code=404, detail="Vers niet gevonden")
+    return out
+
+
+@app.get("/api/psalmen/{berijming}/{psalm}")
+def get_psalm(
+    request: Request,
+    berijming: str = PathParam(..., description="Berijming, bijv. `1773`"),
+    psalm: int = PathParam(..., ge=1, le=150, description="Psalmnummer 1-150"),
+    verzen: Optional[str] = Query(None, description="Alleen deze verzen, bijv. `1,5` of `2-4` (vers 0 = voorzang van psalm 18)"),
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """
+    Een berijmde psalm: opschrift, melodie-aanwijzing ('Stem ...') en de
+    verzen (strofen), elk als `lines` en als `text` met regeleinden. `pauze`
+    geeft de PAUZE-aanwijzing van de uitgave na dat vers.
+    """
+    ensure_paid_access(request, x_api_key)
+    key, d = _get_berijming(berijming)
+    items = {p["number"]: p for p in d.get("psalms", [])}
+    if psalm not in items:
+        raise HTTPException(status_code=404, detail="Psalm niet gevonden")
+    return bronnen.song_out(key, "psalm", items[psalm], _verse_selection(verzen))
+
+
+@app.get("/api/psalmen/{berijming}/{psalm}/{vers}")
+def get_psalm_vers(
+    request: Request,
+    berijming: str = PathParam(..., description="Berijming, bijv. `1773`"),
+    psalm: int = PathParam(..., ge=1, le=150, description="Psalmnummer 1-150"),
+    vers: int = PathParam(..., ge=0, description="Versnummer (0 = voorzang van psalm 18)"),
+    x_api_key: Optional[str] = Security(optional_api_key_header),
+):
+    """Eén vers van een berijmde psalm, bijv. `/api/psalmen/1773/42/1`."""
+    ensure_paid_access(request, x_api_key)
+    key, d = _get_berijming(berijming)
+    items = {p["number"]: p for p in d.get("psalms", [])}
+    if psalm not in items:
+        raise HTTPException(status_code=404, detail="Psalm niet gevonden")
+    out = bronnen.song_out(key, "psalm", items[psalm], [vers])
+    if not out["verses"]:
+        raise HTTPException(status_code=404, detail="Vers niet gevonden")
+    return out
+
 @app.on_event("startup")
 def _startup_billing_mongo():
     config_error = billing_db.mongo_config_error()
@@ -1292,10 +1531,9 @@ def _request_client_ip(request: Request) -> str:
 
 
 def _route_minute_limit(path: str) -> int:
+    path = _quota_path(path)
     if path in FREE_ROUTE_LIMITS_PER_MINUTE:
         return FREE_ROUTE_LIMITS_PER_MINUTE[path]
-    if path.startswith("/api/parse/reference/"):
-        return FREE_ROUTE_LIMITS_PER_MINUTE["/api/parse/reference"]
     return 30
 
 
@@ -1394,9 +1632,7 @@ def ensure_paid_access(request: Request, key: Optional[str], premium: bool = Fal
             ),
         )
 
-    path = str(request.url.path)
-    if path.startswith("/api/parse/reference/"):
-        path = "/api/parse/reference"
+    path = _quota_path(str(request.url.path))
     minute_limit = _route_minute_limit(path) * tiers.MINUTE_MULTIPLIER[plan]
     if tiers.incr_minute(subject, path) > minute_limit:
         raise HTTPException(

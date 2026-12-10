@@ -15,6 +15,8 @@
 - 📅 **Dagtekst** (optioneel met vaste seed voor herhaling)
 - 🧠 **Slim parsen** van complexe bijbelverwijzingen  
 - 📝 **Commentaar-endpoint** voor hoofdstukken en verzen (Nederlandstalige bron) 
+- 📜 **Belijdenisgeschriften**: de drie oecumenische belijdenissen, Nederlandse Geloofsbelijdenis, Heidelbergse Catechismus, Dordtse Leerregels, Kort Begrip, liturgische formulieren, gebeden en Ziekentroost
+- 🎵 **Psalmen in de berijming van 1773** met de Enige Gezangen, per psalm of per vers
 
 ## 🌐 API-endpoints
 
@@ -36,6 +38,15 @@
 | GET      | `/api/commentary?source=...&book=...&chapter=...`           | **Pro** - commentaar op een heel hoofdstuk (bijv. `matthew_henry_nl`) |
 | GET      | `/api/commentary?source=...&book=...&chapter=...&verse=...` | **Pro** - commentaar op één vers                                      |
 | GET      | `/api/study?book=...&chapter=...[&verse=...]`               | **Pro** - OpenVertaling-kanttekeningen (ook SV 1888), kruisverwijzingen, kopjes, samenvatting |
+| GET      | `/api/belijdenissen`                                        | Belijdenisgeschriften, formulieren en gebeden met onderdelen en bron |
+| GET      | `/api/belijdenissen/{id}`                                   | Heel document, bijv. `heidelbergse-catechismus` (alias `hc`), `ngb`, `dl`, `apostolicum` |
+| GET      | `/api/belijdenissen/{id}/{onderdeel}`                       | Eén zondag / artikel / hoofdstuk / formulier, bijv. `/api/belijdenissen/hc/7`, `/api/belijdenissen/ngb/artikel-37` |
+| GET      | `/api/belijdenissen/{id}/vraag/{nummer}`                    | Eén catechismusvraag met antwoord en bewijsteksten, bijv. `/api/belijdenissen/hc/vraag/1` |
+| GET      | `/api/psalmen`                                              | Beschikbare psalmberijmingen (nu `1773`)                    |
+| GET      | `/api/psalmen/{berijming}`                                  | Overzicht: per psalm opschrift, melodie en aantal verzen    |
+| GET      | `/api/psalmen/{berijming}/{psalm}[?verzen=1,5]`             | Berijmde psalm (alle of geselecteerde verzen), bijv. `/api/psalmen/1773/42` |
+| GET      | `/api/psalmen/{berijming}/{psalm}/{vers}`                   | Eén vers; Ps. 18 vers 0 is de voorzang                      |
+| GET      | `/api/psalmen/{berijming}/gezangen/{nummer}[/{vers}]`       | Enige Gezangen 1-12 (Tien Geboden, Lofzang van Maria, ... Avondzang) |
 | **POST** | `**/api/parse/reference`**                                  | **Complexe verwijzing parseren (JSON-body)**                |
 | **GET**  | `**/api/parse/reference/{ref}`**                            | **Verwijzing via URL parseren**                             |
 | **POST** | `**/api/parse/references`**                                 | **Meerdere verwijzingen tegelijk**                          |
@@ -55,6 +66,8 @@ De **publieke BijbelAPI** staat in:
 | Pro | €9,99 / maand of €99,99 / jaar | 100.000 | `/api/commentary` en `/api/study` |
 
 Stuur de sleutel mee in de header `x-api-key`. Elke response bevat `X-Plan`, `X-RateLimit-Limit`, `X-RateLimit-Remaining` en `X-RateLimit-Reset` (seconden tot middernacht, Amsterdamse tijd). `/api/search` geeft `X-Total-Count`. Dagtellers staan in MongoDB (`usage_daily`, met TTL), dus ze overleven een deploy.
+
+De belijdenis- en psalmendpoints zijn, net als de bijbeltekst, beschikbaar op elk plan (ook gratis) en tellen mee voor de daglimiet.
 
 Een sleutel zonder actief abonnement (bijv. na opzeggen) valt terug op het gratis plan. Hobby-klanten krijgen bij 80% van hun daglimiet een mail (via Resend, als `RESEND_API_KEY` is ingesteld).
 
@@ -125,6 +138,20 @@ Commentaren:
 
 - `matthew-henry` (Bijbelcommentaar)
 - `calvijn` (Bijbelcommentaar van Johannes Calvijn in het Nederlands, `calvijn_nl` — eigen vertaling van de publiek-domein Calvin Translation Society-uitgave; wordt hoofdstuk voor hoofdstuk aangevuld, nog niet vertaalde hoofdstukken tonen een tijdelijke melding)
+
+## Belijdenisgeschriften en psalmen
+
+Alleen teksten in het publiek domein, in de oude spelling van de gebruikte drukken; moderne bewerkingen (Psalmen 2013, Liedboek, hertalingen) zitten er niet in. Elk databestand (in `bijbelapi-data`) bevat bron, uitgave, rechten en een verificatieblok; de scripts staan in `bijbelapi-data/scripts/belijdenissen/` en `scripts/psalmen/`.
+
+| Document | Bron | Controle |
+| --- | --- | --- |
+| Apostolische Geloofsbelijdenis, Geloofsbelijdenis van Nicea, van Athanasius | A. Kuyper, *De Drie Formulieren van Eenigheid* (1898), archive.org `dedrieformuliere1898kuyp` | 100% van de woorden bevestigd door de OCR van zeven scans van drukken 1883-1913 |
+| Nederlandse Geloofsbelijdenis (37 artikelen), Dordtse Leerregels (5 hoofdstukken met verwerping der dwalingen en Besluit) | Kuyper 1898 (Besluit: 1894) | 99,98% |
+| Heidelbergse Catechismus (52 zondagen, 129 vragen, met bewijsteksten), Kort Begrip, Ziekentroost | kerkboek Gereformeerde Kerken, Middelharnis 1898 / Maassluis 1913, archive.org `deberijmdepsal00gere` | 99,96% / 100% / 100% |
+| Liturgische formulieren (8), christelijke gebeden (15) | idem, Liturgie naar de Dordtse tekst van 1619 | 99,96% / 99,89% |
+| Psalmen (berijming 1773, 150 psalmen) en Enige Gezangen (12) | DBNL, diplomatische editie van de uitgave 1774 (auteursrechtvrij) | vers voor vers vergeleken met de GBS-tekst (zelfde aantal verzen en regels overal, 97,7% woordovereenstemming na spellingsnormalisatie) en met de psalmen in drie kerkboekdrukken 1897-1913 (99,0% bevestigd); 18 zetfouten verbeterd, elk gedocumenteerd |
+
+De teksten van de belijdenissen zijn overgenomen uit de geverifieerde Bronnen-bibliotheek van BijbelStudie (meerdere scans per teken tegen elkaar gestemd, verschillen op de paginabeelden gecontroleerd) en voor de API opnieuw tegen de scans gecontroleerd; daarbij is één tikfout verbeterd (afsnijdingsformulier: "hardnekkig en onboetvaardig").
 
 ## Verdere uitbreiding
 
