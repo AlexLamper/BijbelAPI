@@ -124,62 +124,42 @@ results = r.json()</pre>
             </div>
         </div>
 
-        <!-- OpenVertaling study layer (Pro) -->
-        <div class="mb-12 rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-6 shadow-sm md:p-8 fade-in-section">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-widest text-blue-800">Studie-data - Pro</p>
-            <h3 class="mb-2 text-xl font-bold tracking-tight text-slate-900">Kanttekeningen, kruisverwijzingen en kopjes</h3>
-            <p class="mb-4 max-w-2xl text-sm leading-relaxed text-slate-600">
-                Bij de OpenVertaling (<code class="rounded border border-blue-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">version=ov</code>) levert
-                <code class="rounded border border-blue-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">/api/study</code> per vers de kanttekeningen
-                (in hedendaags Nederlands en in de oorspronkelijke tekst van 1888), kruisverwijzingen met boek, hoofdstuk en vers, de kopjes, de samenvatting
-                van het hoofdstuk en de inleiding op het boek. Ruim 69.000 kanttekeningen en 20.000 verwijzingen, klaar voor je studie-app.
-            </p>
-            <div class="overflow-x-auto rounded-xl border border-slate-700 bg-slate-900 p-4">
-                <p class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Voorbeeld (één vers)</p>
-                <pre class="overflow-x-auto font-mono text-xs leading-relaxed text-slate-300">curl -sS "https://bijbelapi.com/api/study?book=Johannes&amp;chapter=3&amp;verse=16" \
-  -H "Accept: application/json" \
-  -H "x-api-key: JOUW-PRO-SLEUTEL"</pre>
+        <!-- Pro data: study layer + commentaries (compact) -->
+        <div class="mb-12 fade-in-section">
+            <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+                <h3 class="text-lg font-semibold text-slate-900">Alleen in Pro</h3>
+                <a href="#pricing" class="text-sm font-medium text-blue-600 hover:underline">Bekijk Pro</a>
             </div>
-            <p class="mt-3 text-xs text-slate-500">Tekst en studie-data: OpenVertaling (openvertaling.nl), CC0. Onderdeel van <a href="#pricing" class="font-medium text-blue-600 hover:underline">Pro</a>.</p>
-        </div>
-
-        <!-- Matthew Henry commentary -->
-        <div class="mb-12 rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-6 shadow-sm md:p-8 fade-in-section">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-widest text-amber-800">Commentaar - Pro</p>
-            <h3 class="mb-2 text-xl font-bold tracking-tight text-slate-900">Matthew Henry Bijbelverklaring (Nederlands)</h3>
-            <p class="mb-4 max-w-2xl text-sm leading-relaxed text-slate-600">
-                Volledige Nederlandstalige verklaring per boek en hoofdstuk: gebruik
-                <code class="rounded border border-amber-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">source=matthew_henry_nl</code>
-                (of de alias <code class="rounded border border-amber-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">matthew-henry-nl</code>).
-                Verzen <code class="font-mono text-xs">0</code> bevatten vaak het hoofdstukoverzicht.
-            </p>
-            <div class="overflow-x-auto rounded-xl border border-slate-700 bg-slate-900 p-4">
-                <p class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Voorbeeld (één vers)</p>
-                <pre class="overflow-x-auto font-mono text-xs leading-relaxed text-slate-300">curl -sS "https://bijbelapi.com/api/commentary?source=matthew_henry_nl&amp;book=Johannes&amp;chapter=3&amp;verse=16" \
-  -H "Accept: application/json" \
-  -H "x-api-key: JOUW-PRO-SLEUTEL"</pre>
+            <div class="grid gap-4 md:grid-cols-3">
+                <article class="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+                    <div class="mb-2 flex items-center justify-between gap-3">
+                        <p class="text-xs font-semibold uppercase tracking-widest text-slate-500">Studiedata</p>
+                        <span class="inline-flex shrink-0 items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">Pro</span>
+                    </div>
+                    <h4 class="mb-1.5 text-sm font-semibold leading-snug text-slate-900">Kanttekeningen, kruisverwijzingen en kopjes</h4>
+                    <p class="mb-4 flex-grow text-sm leading-relaxed text-slate-600">Bij de OpenVertaling: 69.000 kanttekeningen (hedendaags en origineel 1888), 20.000 kruisverwijzingen, kopjes, hoofdstuksamenvattingen en boekinleidingen.</p>
+                    <code class="block break-all rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700">/api/study?version=ov</code>
+                </article>
+                <article class="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+                    <div class="mb-2 flex items-center justify-between gap-3">
+                        <p class="text-xs font-semibold uppercase tracking-widest text-slate-500">Commentaar</p>
+                        <span class="inline-flex shrink-0 items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">Pro</span>
+                    </div>
+                    <h4 class="mb-1.5 text-sm font-semibold leading-snug text-slate-900">Matthew Henry Bijbelverklaring (Nederlands)</h4>
+                    <p class="mb-4 flex-grow text-sm leading-relaxed text-slate-600">Volledige Nederlandstalige verklaring per boek en hoofdstuk. Vers 0 bevat vaak het hoofdstukoverzicht.</p>
+                    <code class="block break-all rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700">/api/commentary?source=matthew_henry_nl</code>
+                </article>
+                <article class="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+                    <div class="mb-2 flex items-center justify-between gap-3">
+                        <p class="text-xs font-semibold uppercase tracking-widest text-slate-500">Commentaar</p>
+                        <span class="inline-flex shrink-0 items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">Pro</span>
+                    </div>
+                    <h4 class="mb-1.5 text-sm font-semibold leading-snug text-slate-900">Johannes Calvijn Bijbelcommentaar (Nederlands)</h4>
+                    <p class="mb-4 flex-grow text-sm leading-relaxed text-slate-600">Calvijns commentaren (Calvin Translation Society, publiek domein), vaak per groep verzen; vers 0 is de inleiding. Wordt hoofdstuk voor hoofdstuk aangevuld.</p>
+                    <code class="block break-all rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700">/api/commentary?source=calvijn_nl</code>
+                </article>
             </div>
-            <p class="mt-3 text-xs text-slate-500">Onderdeel van <a href="#pricing" class="font-medium text-blue-600 hover:underline">Pro</a>.</p>
-        </div>
-
-        <!-- Johannes Calvijn commentary -->
-        <div class="mb-12 rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-6 shadow-sm md:p-8 fade-in-section">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-widest text-amber-800">Commentaar - Pro</p>
-            <h3 class="mb-2 text-xl font-bold tracking-tight text-slate-900">Johannes Calvijn Bijbelcommentaar (Nederlands)</h3>
-            <p class="mb-4 max-w-2xl text-sm leading-relaxed text-slate-600">
-                Nederlandse vertaling van Calvijns commentaren, uit de publiek-domein uitgave van de Calvin Translation Society: gebruik
-                <code class="rounded border border-amber-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">source=calvijn_nl</code>
-                (of de alias <code class="rounded border border-amber-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">calvijn</code>).
-                Calvijn becommentarieert vaak groepen verzen, dus niet elk versnummer komt voor; vers <code class="font-mono text-xs">0</code> bevat de inleiding.
-                De vertaling wordt hoofdstuk voor hoofdstuk aangevuld.
-            </p>
-            <div class="overflow-x-auto rounded-xl border border-slate-700 bg-slate-900 p-4">
-                <p class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Voorbeeld (heel hoofdstuk)</p>
-                <pre class="overflow-x-auto font-mono text-xs leading-relaxed text-slate-300">curl -sS "https://bijbelapi.com/api/commentary?source=calvijn_nl&amp;book=Genesis&amp;chapter=1" \
-  -H "Accept: application/json" \
-  -H "x-api-key: JOUW-PRO-SLEUTEL"</pre>
-            </div>
-            <p class="mt-3 text-xs text-slate-500">Onderdeel van <a href="#pricing" class="font-medium text-blue-600 hover:underline">Pro</a>.</p>
+            <p class="mt-3 text-xs text-slate-500">Stuur je Pro-sleutel mee via de header <code class="font-mono">x-api-key</code>. Tekst en studie-data: OpenVertaling (openvertaling.nl), CC0.</p>
         </div>
 
         <!-- Stats bar -->

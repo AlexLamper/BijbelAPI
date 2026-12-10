@@ -4,10 +4,30 @@ function showEl(id, show) {
     el.classList.toggle('hidden', !show);
 }
 
+function relayoutPricingCards() {
+    if (typeof window.layoutPricingCards === 'function') window.layoutPricingCards();
+}
+
 function showProSubscribeCards(show, keepHobby) {
     showEl('proSubscribeMonthlyCard', show);
     showEl('proSubscribeYearlyCard', show);
     if (!window.__hobbyUnavailable) showEl('hobbySubscribeCard', keepHobby === undefined ? show : keepHobby);
+    relayoutPricingCards();
+}
+
+/*
+ * Gratis card is only for visitors without a paid plan. `paidTier` is the tier from
+ * /billing/status ('hobby' / 'pro') when the saved key has an active subscription, else ''.
+ * The tier is cached in localStorage so the inline script in section-pricing.html can hide
+ * the card before first paint on the next visit (no flash).
+ */
+function applyPaidTierToPricing(paidTier) {
+    showEl('freePlanCard', !paidTier);
+    try {
+        if (paidTier) localStorage.setItem(BIJBELAPI_LS_BILLING_TIER, paidTier);
+        else localStorage.removeItem(BIJBELAPI_LS_BILLING_TIER);
+    } catch { /* ignore */ }
+    relayoutPricingCards();
 }
 
 function planLabel(plan) {
@@ -24,6 +44,7 @@ async function loadPlanAvailability() {
         if (data && data.hobby_monthly && data.hobby_monthly.available === false) {
             window.__hobbyUnavailable = true;
             showEl('hobbySubscribeCard', false);
+            relayoutPricingCards();
         }
     } catch { /* keep the card */ }
 }
@@ -31,6 +52,7 @@ async function loadPlanAvailability() {
 
 const BIJBELAPI_LS_API_KEY = 'bijbelapi_api_key';
 const BIJBELAPI_LS_BILLING_EMAIL = 'bijbelapi_billing_email';
+const BIJBELAPI_LS_BILLING_TIER = 'bijbelapi_billing_tier';
 
 function looksLikeBijbelapiKey(v) {
     const s = String(v || '').trim();
@@ -143,6 +165,7 @@ async function refreshBillingUiFromSavedKey() {
         showEl('billingProActivePanel', false);
         showEl('checkoutEmailBlock', true);
         showProSubscribeCards(true);
+        applyPaidTierToPricing('');
         showEl('proFairUseFootnote', true);
         if (hint) {
             hint.classList.add('hidden');
@@ -160,6 +183,8 @@ async function refreshBillingUiFromSavedKey() {
             showEl('billingProActivePanel', false);
             showEl('checkoutEmailBlock', true);
             showProSubscribeCards(true);
+            applyPaidTierToPricing('');
+            showEl('proFairUseFootnote', true);
             if (hint) {
                 hint.classList.remove('hidden');
                 hint.textContent = 'Geen actief abonnement voor deze sleutel: je valt onder het gratis plan. Upgrade voor meer requests en Pro-data.';
@@ -170,6 +195,7 @@ async function refreshBillingUiFromSavedKey() {
             showEl('billingProActivePanel', false);
             showEl('checkoutEmailBlock', true);
             showProSubscribeCards(true);
+            applyPaidTierToPricing('');
             showEl('proFairUseFootnote', true);
             if (hint) {
                 hint.classList.remove('hidden');
@@ -193,6 +219,7 @@ async function refreshBillingUiFromSavedKey() {
         showEl('checkoutEmailBlock', isHobby);
         // Hobby users still see the Pro cards (upgrade path), not the Hobby card.
         showProSubscribeCards(isHobby, false);
+        applyPaidTierToPricing(isHobby ? 'hobby' : 'pro');
         showEl('proFairUseFootnote', isHobby);
         const pem = localStorage.getItem(BIJBELAPI_LS_BILLING_EMAIL);
         const portalEmail = document.getElementById('portalEmail');

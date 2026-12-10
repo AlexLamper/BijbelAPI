@@ -26,8 +26,8 @@
                     </div>
                 </div>
 
-                <!-- Pricing cards -->
-                <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 fade-in-section">
+                <!-- Pricing cards (columns are adjusted by layoutPricingCards() when cards are hidden) -->
+                <div id="pricingCards" class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 fade-in-section">
                     <!-- Free (no key) -->
                     <article id="freePlanCard" class="flex flex-col rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
                         <p class="mb-1 text-xs font-semibold uppercase tracking-widest text-slate-500">Gratis</p>
@@ -115,6 +115,55 @@
                 <p class="mt-4 text-center text-xs text-slate-500" id="proFairUseFootnote">
                     * Fair-use limiet per API-sleutel per dag voor platformstabiliteit. Neem contact op bij structureel hogere load.
                 </p>
+
+                <script>
+                    /*
+                     * Pricing grid layout + early paint from cached billing tier.
+                     * script.js (deferred) checks /billing/status for the saved API key and stores the
+                     * result in localStorage 'bijbelapi_billing_tier' ('pro' / 'hobby'). Applying that
+                     * cached tier here, before first paint, avoids a flash of the Gratis card (and of
+                     * the plans a paying user already has). script.js corrects it once the status loads.
+                     */
+                    (function () {
+                        var LAYOUTS = {
+                            1: ['mx-auto', 'max-w-sm'],
+                            2: ['mx-auto', 'max-w-3xl', 'sm:grid-cols-2'],
+                            3: ['mx-auto', 'max-w-5xl', 'sm:grid-cols-2', 'lg:grid-cols-3'],
+                            4: ['sm:grid-cols-2', 'lg:grid-cols-4']
+                        };
+                        var ALL = ['mx-auto', 'max-w-sm', 'max-w-3xl', 'max-w-5xl', 'sm:grid-cols-2', 'lg:grid-cols-3', 'lg:grid-cols-4', 'hidden'];
+                        window.layoutPricingCards = function () {
+                            var grid = document.getElementById('pricingCards');
+                            if (!grid) return;
+                            var visible = 0;
+                            for (var i = 0; i < grid.children.length; i++) {
+                                if (!grid.children[i].classList.contains('hidden')) visible += 1;
+                            }
+                            for (var j = 0; j < ALL.length; j++) grid.classList.remove(ALL[j]);
+                            var add = visible === 0 ? ['hidden'] : (LAYOUTS[visible] || LAYOUTS[4]);
+                            for (var k = 0; k < add.length; k++) grid.classList.add(add[k]);
+                        };
+                        var tier = '';
+                        try {
+                            if (window.localStorage.getItem('bijbelapi_api_key')) {
+                                tier = window.localStorage.getItem('bijbelapi_billing_tier') || '';
+                            }
+                        } catch (e) { tier = ''; }
+                        function hide(id) { var el = document.getElementById(id); if (el) el.classList.add('hidden'); }
+                        if (tier === 'hobby' || tier === 'pro') {
+                            hide('freePlanCard');
+                            hide('hobbySubscribeCard');
+                        }
+                        if (tier === 'pro') {
+                            hide('proSubscribeMonthlyCard');
+                            hide('proSubscribeYearlyCard');
+                            hide('proFairUseFootnote');
+                            var panel = document.getElementById('billingProActivePanel');
+                            if (panel) panel.classList.remove('hidden');
+                        }
+                        if (tier) window.layoutPricingCards();
+                    })();
+                </script>
 
                 <!-- How to use Pro after purchase -->
                 <div id="pro-gebruik" class="mt-14 scroll-mt-24 rounded-2xl border border-blue-200 bg-gradient-to-br from-slate-900 to-slate-800 p-7 shadow-xl fade-in-section">
