@@ -115,6 +115,18 @@ class Plans(unittest.TestCase):
         self.assertNotEqual(self.c.get(url, headers={"x-api-key": pro}).status_code, 402)
         self.assertNotEqual(self.c.get(url, headers={"x-api-key": "internal-test-key"}).status_code, 402)
 
+    def test_developer_key_works_without_subscription(self):
+        key = self._key("dev@example.com", "pro_monthly", status="canceled")
+        self.main.INTERNAL_API_KEYS, old = (key,), self.main.INTERNAL_API_KEYS
+        try:
+            for _ in range(5):
+                self.assertEqual(self.c.get("/api/books", headers={"x-api-key": key}).status_code, 200)
+            status = self.c.get("/billing/status", headers={"x-api-key": key}).json()
+            self.assertTrue(status["active"])
+            self.assertEqual(status["plan"], "developer")
+        finally:
+            self.main.INTERNAL_API_KEYS = old
+
     def test_cancelled_subscription_falls_back_to_free(self):
         key = self._key("c@example.com", "pro_monthly", status="canceled")
         r = self.c.get("/api/books", headers={"x-api-key": key})

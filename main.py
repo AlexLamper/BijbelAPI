@@ -1537,9 +1537,11 @@ def _route_minute_limit(path: str) -> int:
     return 30
 
 
-# First-party consumers (BijbelStudie's server) that must not be billed or
-# rate-limited. Comma-separated secrets in INTERNAL_API_KEYS; never shown to a
-# browser - BijbelStudie sends it only from its own server routes.
+# Developer keys: the owner's own projects, which must not be billed or
+# quota-limited. Comma-separated secrets in INTERNAL_API_KEYS (set in Render,
+# never committed). Works for new keys and for an existing paid key, which then
+# keeps working after its Stripe subscription is cancelled. Only send these from
+# server code, never from a browser or app bundle.
 INTERNAL_API_KEYS = tuple(k.strip() for k in os.getenv("INTERNAL_API_KEYS", "").split(",") if k.strip())
 
 
@@ -1910,6 +1912,16 @@ def billing_checkout_success(request: Request, session_id: str = Query(..., min_
 @limiter.limit("30/minute")
 def billing_status(request: Request, key: str = Security(api_key_header)):
     billing_trace("billing_status:request", api_key=_mask_api_key_for_log(key))
+    if _is_internal_key(key):
+        # Developer key (INTERNAL_API_KEYS): always active, no subscription needed.
+        return {
+            "active": True,
+            "plan": "developer",
+            "tier": tiers.PLAN_PRO,
+            "daily_request_limit": None,
+            "status": "active",
+            "email_masked": "",
+        }
     _require_mongo_configured()
     billing_db.ensure_billing_indexes()
     db = billing_db.get_billing_db()
