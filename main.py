@@ -1551,6 +1551,26 @@ def _is_internal_key(key: Optional[str]) -> bool:
     return any(hmac.compare_digest(key, k) for k in INTERNAL_API_KEYS)
 
 
+# The owner's own accounts (SHA-256 of the lower-cased e-mail). The API key on
+# such an account is a developer key: no subscription, no limits. Every other
+# account pays as usual. Checkout and portal are closed for these addresses, so
+# nobody else can use them to obtain or manage the owner's key.
+OWNER_EMAIL_HASHES = frozenset({
+    "27aa6787b851c4b73dd14c4e573d004c5bd1c3408bc6d288d643ac8363e7ca55",
+    "9c572136d575203609066f7f1f322e572e53a41ed4c752faab5de40444ad491a",
+})
+
+
+def _is_owner_email(email: Optional[str]) -> bool:
+    digest = hashlib.sha256(str(email or "").strip().lower().encode("utf-8")).hexdigest()
+    return digest in OWNER_EMAIL_HASHES
+
+
+def _reject_owner_email(email: Optional[str]) -> None:
+    if _is_owner_email(email):
+        raise HTTPException(status_code=403, detail="Dit account heeft geen abonnement nodig.")
+
+
 def _usage_db():
     """Billing DB when MongoDB is configured, else None (memory counters)."""
     if billing_db.mongo_config_error():
@@ -1582,7 +1602,7 @@ def _lookup_key(key: str) -> dict:
     info = {
         "id": str(doc["_id"]),
         "email": doc.get("user_email"),
-        "plan": tiers.plan_from_subscription(subscription),
+        "plan": tiers.PLAN_INTERNAL if _is_owner_email(doc.get("user_email")) else tiers.plan_from_subscription(subscription),
     }
     tiers.store_key_info(key, info)
     return info
@@ -1618,6 +1638,9 @@ def ensure_paid_access(request: Request, key: Optional[str], premium: bool = Fal
     if key:
         info = _lookup_key(key)
         plan = info["plan"]
+        if plan == tiers.PLAN_INTERNAL:
+            request.state.plan = plan
+            return
         subject = f"key:{info['id']}"
     else:
         info = None
@@ -1760,6 +1783,7 @@ def record_processed_event(event_id: str, event_type: str) -> bool:
 def create_checkout_session(request: Request, payload: CheckoutSessionRequest):
     if not STRIPE_SECRET_KEY:
         raise HTTPException(status_code=500, detail="Stripe is niet geconfigureerd")
+    _reject_owner_email(payload.email)
     price_id = get_price_id_for_plan(payload.plan)
     billing_trace(
         "checkout_session:start",
@@ -1803,6 +1827,7 @@ def create_portal_session(request: Request, payload: PortalSessionRequest):
     if not STRIPE_SECRET_KEY:
         raise HTTPException(status_code=500, detail="Stripe is niet geconfigureerd")
     billing_trace("portal_session:start", email=_mask_email_for_log(payload.email))
+    _reject_owner_email(payload.email)
     try:
         customers = stripe.Customer.list(email=payload.email, limit=1)
         if not customers.data:
@@ -1908,20 +1933,23 @@ def billing_checkout_success(request: Request, session_id: str = Query(..., min_
     }
 
 
+def _developer_status() -> dict:
+    return {
+        "active": True,
+        "plan": "developer",
+        "tier": tiers.PLAN_PRO,
+        "daily_request_limit": None,
+        "status": "active",
+        "email_masked": "",
+    }
+
+
 @app.get("/billing/status", include_in_schema=False)
 @limiter.limit("30/minute")
 def billing_status(request: Request, key: str = Security(api_key_header)):
     billing_trace("billing_status:request", api_key=_mask_api_key_for_log(key))
     if _is_internal_key(key):
-        # Developer key (INTERNAL_API_KEYS): always active, no subscription needed.
-        return {
-            "active": True,
-            "plan": "developer",
-            "tier": tiers.PLAN_PRO,
-            "daily_request_limit": None,
-            "status": "active",
-            "email_masked": "",
-        }
+        return _developer_status()
     _require_mongo_configured()
     billing_db.ensure_billing_indexes()
     db = billing_db.get_billing_db()
@@ -1929,6 +1957,8 @@ def billing_status(request: Request, key: str = Security(api_key_header)):
     if not api_key:
         billing_trace("billing_status:onbekende_sleutel", api_key=_mask_api_key_for_log(key))
         raise HTTPException(status_code=404, detail="API-sleutel niet gevonden")
+    if _is_owner_email(api_key.get("user_email")):
+        return _developer_status()
     subscription = billing_db.mongo_find_latest_subscription_by_api_key_id(db, api_key["_id"])
     if not subscription:
         billing_trace(
@@ -2000,6 +2030,7 @@ def billing_plans(request: Request):
         },
         "premium_endpoints": ["/api/commentary", "/api/study"],
         "unpaid_search_cap": tiers.UNPAID_SEARCH_CAP,
+        "developer_accounts": True,
         "billing_enforced": BILLING_ENFORCED,
     }
 

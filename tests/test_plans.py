@@ -7,6 +7,7 @@ Run from the repo root:  python -m unittest tests.test_plans -v
 locally in DATA_DIR, data/ or private-data/ and are skipped otherwise.)
 """
 
+import hashlib
 import os
 import sys
 import unittest
@@ -126,6 +127,27 @@ class Plans(unittest.TestCase):
             self.assertEqual(status["plan"], "developer")
         finally:
             self.main.INTERNAL_API_KEYS = old
+
+    def test_owner_account_key_needs_no_subscription(self):
+        key = self._key("owner@example.com", "pro_monthly", status="canceled")
+        other = self._key("other@example.com", "pro_monthly", status="canceled")
+        digest = hashlib.sha256(b"owner@example.com").hexdigest()
+        old, self.main.OWNER_EMAIL_HASHES = self.main.OWNER_EMAIL_HASHES, {digest}
+        try:
+            for _ in range(5):
+                r = self.c.get("/api/books", headers={"x-api-key": key})
+                self.assertEqual((r.status_code, r.headers["X-Plan"]), (200, "internal"))
+            self.assertEqual(self.c.get("/api/books", headers={"x-api-key": other}).headers["X-Plan"], "free")
+            self.assertEqual(self.c.get("/billing/status", headers={"x-api-key": key}).json()["plan"], "developer")
+            sk, self.main.STRIPE_SECRET_KEY = self.main.STRIPE_SECRET_KEY, "sk_test_dummy"
+            try:
+                for url, body in (("/billing/portal-session", {}), ("/billing/checkout-session", {"plan": "pro_monthly"})):
+                    r = self.c.post(url, json={**body, "email": "Owner@example.com"})
+                    self.assertEqual(r.status_code, 403)
+            finally:
+                self.main.STRIPE_SECRET_KEY = sk
+        finally:
+            self.main.OWNER_EMAIL_HASHES = old
 
     def test_cancelled_subscription_falls_back_to_free(self):
         key = self._key("c@example.com", "pro_monthly", status="canceled")
