@@ -1,5 +1,5 @@
 # main.py
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
@@ -11,6 +11,7 @@ import billing_mongo as billing_db
 import bronnen
 import tiers
 import json
+import time
 import os
 import re
 import gzip
@@ -1821,43 +1822,60 @@ def create_checkout_session(request: Request, payload: CheckoutSessionRequest):
         raise HTTPException(status_code=400, detail=f"Stripe checkout mislukt: {exc}")
 
 
-@app.post("/billing/portal-session", include_in_schema=False)
-@limiter.limit("10/minute")
-def create_portal_session(request: Request, payload: PortalSessionRequest):
-    if not STRIPE_SECRET_KEY:
-        raise HTTPException(status_code=500, detail="Stripe is niet geconfigureerd")
-    billing_trace("portal_session:start", email=_mask_email_for_log(payload.email))
-    _reject_owner_email(payload.email)
+PORTAL_MESSAGE = (
+    "Als dit e-mailadres bij ons bekend is, ontvang je binnen enkele minuten een e-mail "
+    "met een link naar het klantportaal."
+)
+_PORTAL_COOLDOWN_SECONDS = 120
+_portal_last_sent: dict[str, float] = {}
+
+
+def _send_portal_link(email: str) -> None:
+    """Mail a Stripe portal link to the address itself; never hand it to the caller."""
     try:
-        customers = stripe.Customer.list(email=payload.email, limit=1)
+        customers = stripe.Customer.list(email=email, limit=1)
         if not customers.data:
-            billing_trace(
-                "portal_session:geen_stripe_klant",
-                email=_mask_email_for_log(payload.email),
-            )
-            raise HTTPException(status_code=404, detail="Geen Stripe-klant gevonden voor dit e-mailadres")
+            billing_trace("portal_session:geen_stripe_klant", email=_mask_email_for_log(email))
+            return
         portal = stripe.billing_portal.Session.create(
             customer=customers.data[0].id,
             return_url=APP_BASE_URL.rstrip("/"),
         )
-        logging.info(f"Stripe portal session created for email={payload.email}")
-        billing_trace(
-            "portal_session:stripe_ok",
-            email=_mask_email_for_log(payload.email),
-            customer_id_tail=customers.data[0].id[-10:] if customers.data[0].id else "",
-            heeft_portal_url=bool(portal.url),
+        tiers.send_email(
+            email,
+            "Je link naar het BijbelAPI-klantportaal",
+            (
+                "Hoi,\n\nVia deze link beheer je je BijbelAPI-abonnement en facturen:\n"
+                f"{portal.url}\n\nDe link is maar kort geldig. Verlopen? Vraag op de website een nieuwe aan.\n"
+                "Heb je dit niet zelf aangevraagd, dan hoef je niets te doen.\n\nGroet,\nBijbelAPI"
+            ),
+            background=False,
         )
-        return {"portal_url": portal.url}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        billing_trace(
-            "portal_session:fout",
-            email=_mask_email_for_log(payload.email),
-            fout=str(exc)[:300],
-        )
-        logging.exception(f"Stripe portal failed for email={payload.email}")
-        raise HTTPException(status_code=400, detail=f"Stripe portal mislukt: {exc}")
+    except Exception:
+        logging.exception("Stripe portal e-mail failed")
+
+
+@app.post("/billing/portal-session", include_in_schema=False)
+@limiter.limit("10/minute")
+def create_portal_session(request: Request, payload: PortalSessionRequest, background_tasks: BackgroundTasks):
+    """
+    Anyone can type any address here, so the portal link only goes to that inbox.
+    The answer is the same whether or not the address is a customer.
+    """
+    if not STRIPE_SECRET_KEY:
+        raise HTTPException(status_code=500, detail="Stripe is niet geconfigureerd")
+    email = payload.email.strip()
+    billing_trace("portal_session:start", email=_mask_email_for_log(email))
+    _reject_owner_email(email)
+    if not tiers.email_configured():
+        raise HTTPException(status_code=503, detail="Het klantportaal is tijdelijk niet beschikbaar.")
+    now = time.time()
+    if now - _portal_last_sent.get(email.lower(), 0) >= _PORTAL_COOLDOWN_SECONDS:
+        if len(_portal_last_sent) > 5000:
+            _portal_last_sent.clear()
+        _portal_last_sent[email.lower()] = now
+        background_tasks.add_task(_send_portal_link, email)
+    return {"message": PORTAL_MESSAGE}
 
 
 @app.get("/billing/checkout-success", include_in_schema=False)

@@ -444,7 +444,7 @@ async function openStripePortal() {
             return;
         }
         if (errEl) {
-            errEl.textContent = 'Geen portaal-URL ontvangen.';
+            errEl.textContent = data.message || 'Geen portaal-URL ontvangen.';
             errEl.classList.remove('hidden');
         }
     } catch (e) {
@@ -535,7 +535,7 @@ function initBillingAndBanners() {
                     return;
                 }
                 if (data.portal_url) { closePortalModal(); window.location.href = data.portal_url; return; }
-                if (errEl) { errEl.textContent = 'Geen portal-URL ontvangen.'; errEl.classList.remove('hidden'); }
+                if (errEl) { errEl.textContent = data.message || 'Geen portal-URL ontvangen.'; errEl.classList.remove('hidden'); }
             } catch {
                 if (errEl) { errEl.textContent = 'Netwerkfout. Probeer het later opnieuw.'; errEl.classList.remove('hidden'); }
             } finally {

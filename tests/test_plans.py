@@ -11,6 +11,7 @@ import hashlib
 import os
 import sys
 import unittest
+from unittest import mock
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -148,6 +149,23 @@ class Plans(unittest.TestCase):
                 self.main.STRIPE_SECRET_KEY = sk
         finally:
             self.main.OWNER_EMAIL_HASHES = old
+
+    def test_portal_link_is_mailed_not_returned(self):
+        main, sent = self.main, []
+        customers = mock.Mock(data=[mock.Mock(id="cus_1")])
+        with mock.patch.object(main, "STRIPE_SECRET_KEY", "sk_test_dummy"), \
+                mock.patch.object(main.stripe.Customer, "list", return_value=customers), \
+                mock.patch.object(main.stripe.billing_portal.Session, "create",
+                                  return_value=mock.Mock(url="https://portal.example/x")), \
+                mock.patch.object(self.tiers, "email_configured", return_value=True), \
+                mock.patch.object(self.tiers, "send_email", side_effect=lambda *a, **k: sent.append(a)):
+            for _ in range(2):
+                r = self.c.post("/billing/portal-session", json={"email": "klant@example.com"})
+                self.assertEqual(r.status_code, 200)
+                self.assertNotIn("portal.example", r.text)
+        self.assertEqual(len(sent), 1)  # cooldown
+        self.assertEqual(sent[0][0], "klant@example.com")
+        self.assertIn("https://portal.example/x", sent[0][2])
 
     def test_cancelled_subscription_falls_back_to_free(self):
         key = self._key("c@example.com", "pro_monthly", status="canceled")
