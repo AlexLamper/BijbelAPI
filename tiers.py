@@ -229,13 +229,20 @@ def send_email(to: str, subject: str, text: str, *, background: bool = True) -> 
             "https://api.resend.com/emails",
             data=body,
             method="POST",
-            headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
+            # Resend's edge rejects urllib's default User-Agent with 403 (error 1010).
+            headers={
+                "Authorization": f"Bearer {RESEND_API_KEY}",
+                "Content-Type": "application/json",
+                "User-Agent": "BijbelAPI/1.0 (+https://bijbelapi.com)",
+            },
         )
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 return 200 <= resp.status < 300
         except Exception as exc:
-            logging.warning("Resend e-mail to %s failed: %s", to.split("@")[-1], exc)
+            read = getattr(exc, "read", None)
+            detail = read()[:300].decode("utf-8", "replace") if callable(read) else ""
+            logging.warning("Resend e-mail to %s failed: %s %s", to.split("@")[-1], exc, detail)
             return False
 
     if background:
